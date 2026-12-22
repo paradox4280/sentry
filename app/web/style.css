@@ -1,0 +1,682 @@
+/* Colours come from the padlock in the logo. */
+:root {
+  --page: #ffffff;
+  --raised: #ffffff;
+  --guard: #dce7fd;
+  --plate: #f3f7ff;
+  --metal: #a9c5fb;
+  --line: #2f7df0;
+  --button: #1d5fd1;
+  --button-text: #ffffff;
+  --ink: #15213f;
+  --ink-soft: #4d5b7f;
+  --rule: #d5dded;
+  --danger: #bd2b2d;
+  --danger-text: #ffffff;
+
+  --figures: Bahnschrift, 'DIN Alternate', 'Roboto Condensed', system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0e162d;
+    --raised: #1a2749;
+    --guard: #16213f;
+    --plate: #1f2d55;
+    --metal: #35508f;
+    --line: #5b9bff;
+    --button: #7db0ff;
+    --button-text: #0e162d;
+    --ink: #e8eefc;
+    --ink-soft: #a5b3d6;
+    --rule: #2a3860;
+    --danger: #ff8a88;
+    --danger-text: #2a0b0c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+h1,
+h2,
+p,
+ul,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+h1,
+h2,
+#state {
+  font-family: var(--figures);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--line);
+  outline-offset: 2px;
+}
+
+/* Buttons have the cut corners of the padlock where the browser can draw them. */
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1.5px solid var(--line);
+  border-radius: 0.6rem;
+  corner-shape: bevel;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  background: color-mix(in srgb, var(--line) 14%, transparent);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--button-text);
+}
+
+button.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--danger-text);
+}
+
+button.primary:hover:enabled,
+button.danger:hover:enabled {
+  filter: brightness(1.1);
+}
+
+button.quiet {
+  padding-inline: 0;
+  border: 0;
+  background: none;
+  font-weight: 400;
+  text-decoration: underline;
+}
+
+/* Sign in */
+
+#sign-in {
+  display: grid;
+  min-height: 100dvh;
+  padding: 1.5rem;
+  place-items: center;
+  background: var(--guard);
+}
+
+#sign-in form {
+  display: grid;
+  width: min(100%, 21rem);
+  gap: 0.75rem;
+}
+
+#sign-in h1 {
+  margin-bottom: 0.75rem;
+  font-size: 2.25rem;
+}
+
+#sign-in label[for='key'] {
+  font-weight: 600;
+}
+
+input:not([type='checkbox'], [type='radio']) {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 0.3rem;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+#key-help {
+  color: var(--ink-soft);
+}
+
+.check {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.check input {
+  margin: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--button);
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.error:empty,
+#notice:empty,
+#state-detail:empty {
+  display: none;
+}
+
+/* Layout: the guard is a block of colour, the figures lie open beside it. */
+
+header,
+#guard,
+#activity {
+  padding: 1.25rem max(1.25rem, env(safe-area-inset-left));
+}
+
+header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  background: var(--guard);
+}
+
+header h1 {
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+#system {
+  color: var(--ink-soft);
+}
+
+#sign-out {
+  min-height: 0;
+  white-space: nowrap;
+}
+
+#guard {
+  display: grid;
+  padding-block: 0 2rem;
+  justify-items: center;
+  background: var(--guard);
+  text-align: center;
+}
+
+#activity {
+  display: grid;
+  gap: 2.25rem;
+  padding-top: 2rem;
+}
+
+#activity > * {
+  min-width: 0;
+}
+
+@media (min-width: 56rem) {
+  #dashboard {
+    display: grid;
+    min-height: 100dvh;
+    grid-template: auto 1fr / minmax(20rem, 2fr) 3fr;
+  }
+
+  /* The guard stays in view, and its colour fills the whole column. */
+  #dashboard::before {
+    background: var(--guard);
+    content: '';
+    grid-area: 1 / 1 / 3 / 2;
+  }
+
+  header {
+    padding: 2.5rem 3rem 0;
+    grid-column: 2;
+    background: none;
+  }
+
+  header h1 {
+    font-size: 2rem;
+  }
+
+  #guard {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    padding-block: 2rem;
+    grid-area: 1 / 1 / 3 / 2;
+    /* On a low screen, center would push the padlock out of reach. */
+    align-content: start;
+    align-content: safe center;
+    overflow-y: auto;
+  }
+
+  #activity {
+    max-width: 56rem;
+    padding: 2.5rem 3rem;
+    align-content: start;
+  }
+}
+
+/* The padlock: open or closed like the PC, and a countdown when one is running. */
+
+.lock {
+  position: relative;
+  width: clamp(11rem, 34vh, 17rem);
+}
+
+#padlock {
+  display: block;
+  width: 100%;
+  fill: none;
+  stroke: var(--line);
+  stroke-linejoin: round;
+  stroke-width: 14;
+}
+
+.shackle {
+  transform: translateY(-52px);
+  transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.is-locked .shackle {
+  transform: none;
+}
+
+.shackle path {
+  stroke: var(--plate);
+  stroke-width: 26;
+}
+
+.shackle .edge {
+  stroke: var(--line);
+  stroke-width: 54;
+}
+
+.collar,
+.body,
+.keyhole {
+  fill: var(--metal);
+}
+
+.plate {
+  fill: var(--plate);
+}
+
+.fuse {
+  stroke: var(--danger);
+  stroke-dasharray: 100;
+  stroke-width: 18;
+  visibility: hidden;
+}
+
+.is-counting .fuse {
+  visibility: visible;
+}
+
+.is-counting .keyhole {
+  visibility: hidden;
+}
+
+.is-away {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+#countdown {
+  position: absolute;
+  inset: 53% 12% 12%;
+  display: grid;
+  place-items: center;
+  font-family: var(--figures);
+  font-size: clamp(2rem, 7vh, 3.4rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+#countdown.long {
+  font-size: clamp(1.6rem, 5.2vh, 2.5rem);
+}
+
+#state {
+  margin-top: 0.75rem;
+  font-size: 1.75rem;
+}
+
+#state-detail {
+  max-width: 22rem;
+  color: var(--ink-soft);
+}
+
+#controls,
+#cancel {
+  width: min(100%, 22rem);
+  margin-top: 1.25rem;
+}
+
+#cancel + #controls {
+  margin-top: 0.75rem;
+}
+
+#cancel[hidden] + #controls {
+  margin-top: 1.25rem;
+}
+
+#controls {
+  display: grid;
+  gap: 0.75rem;
+}
+
+/* One button at a time is the main one. */
+#cancel:not([hidden]) + #controls .primary {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--ink);
+}
+
+#power {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+#power button {
+  padding-inline: 0;
+  white-space: nowrap;
+}
+
+#notice {
+  max-width: 22rem;
+  margin-top: 1rem;
+  font-weight: 600;
+}
+
+/* Charts */
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.75rem;
+}
+
+.value {
+  font-family: var(--figures);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.detail {
+  margin-left: auto;
+  color: var(--ink-soft);
+}
+
+.plot {
+  position: relative;
+  margin-top: 0.5rem;
+}
+
+.plot svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.grid line {
+  stroke: var(--rule);
+}
+
+.grid text {
+  fill: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.area {
+  fill: var(--line);
+  opacity: 0.1;
+}
+
+.line {
+  fill: none;
+  stroke: var(--line);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.cross {
+  stroke: var(--ink-soft);
+}
+
+.dot {
+  fill: var(--line);
+  stroke: var(--page);
+  stroke-width: 2;
+}
+
+.tip {
+  position: absolute;
+  top: 0;
+  padding: 0.2rem 0.6rem;
+  border-radius: 0.3rem;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 0.875rem;
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.is-stale .plot,
+.is-stale .value {
+  opacity: 0.45;
+}
+
+summary {
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+table {
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 0.3rem 1.5rem 0.3rem 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+}
+
+/* Storage and battery */
+
+#activity ul {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.75rem;
+  list-style: none;
+}
+
+#activity li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.35rem 1rem;
+}
+
+#activity li strong {
+  font-weight: 600;
+}
+
+.amount {
+  color: var(--ink-soft);
+}
+
+.meter {
+  height: 0.75rem;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--line) 22%, var(--page));
+  grid-column: 1 / -1;
+  overflow: hidden;
+}
+
+.meter div {
+  height: 100%;
+  background: var(--line);
+}
+
+.is-low .meter {
+  background: color-mix(in srgb, var(--danger) 22%, var(--page));
+}
+
+.is-low .meter div {
+  background: var(--danger);
+}
+
+.warning {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  color: var(--ink-soft);
+}
+
+/* Asking before a shutdown */
+
+dialog {
+  width: min(100% - 2rem, 26rem);
+  padding: 1.5rem;
+  border: 0;
+  border-radius: 1rem;
+  corner-shape: bevel;
+  background: var(--raised);
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: rgb(8 14 32 / 0.6);
+}
+
+dialog form {
+  display: grid;
+  gap: 1rem;
+}
+
+dialog h2 {
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+legend {
+  padding: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.choices input {
+  position: absolute;
+  opacity: 0;
+}
+
+.choices span {
+  display: grid;
+  min-height: 2.75rem;
+  place-items: center;
+  border: 1.5px solid var(--rule);
+  border-radius: 0.3rem;
+  cursor: pointer;
+}
+
+.choices :checked + span {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--line) 18%, transparent);
+  font-weight: 600;
+}
+
+.choices :focus-visible + span {
+  outline: 3px solid var(--line);
+  outline-offset: 2px;
+}
+
+#minutes-row {
+  display: block;
+  margin-top: 0.75rem;
+}
+
+#minutes {
+  width: 6rem;
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: 0.75rem;
+}
+
+.answers button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+/* Windows contrast themes drop the background colours that these are made of. */
+@media (forced-colors: active) {
+  .meter,
+  dialog {
+    border: 1px solid;
+  }
+
+  .meter div,
+  .is-low .meter div {
+    background: CanvasText;
+  }
+
+  .choices :checked + span {
+    border: 4px solid Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

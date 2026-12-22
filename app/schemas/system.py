@@ -30,6 +30,12 @@ class Battery(BaseModel):
     charging: bool
 
 
+class Scheduled(BaseModel):
+    action: Literal['reboot', 'shutdown']
+    delay: int
+    seconds_left: int
+
+
 class SystemStatus(BaseModel):
     version: str
     hostname: str
@@ -40,3 +46,4 @@ class SystemStatus(BaseModel):
     disks: list[Disk]
     battery: Battery | None
     locked: bool | None
+    scheduled: Scheduled | None = None

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#dce7fd" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#16213f" media="(prefers-color-scheme: dark)" />
+    <title>Sentry</title>
+    <link rel="icon" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main id="sign-in" hidden>
+      <form>
+        <img src="/icon.png" width="96" height="96" alt="" />
+        <h1>Sentry</h1>
+        <input type="text" name="username" value="sentry" autocomplete="username" hidden />
+        <label for="key">API key</label>
+        <input id="key" type="password" autocomplete="current-password" required aria-describedby="key-help key-error" />
+        <p id="key-help">This is the <code>API_KEY</code> in Sentry’s <code>.env</code> file.</p>
+        <p id="key-error" class="error" role="alert"></p>
+        <label class="check"><input id="remember" type="checkbox" /> Stay signed in on this device</label>
+        <button class="primary">Sign in</button>
+      </form>
+    </main>
+
+    <div id="dashboard" hidden>
+      <header>
+        <div>
+          <h1 id="host"></h1>
+          <p id="system"></p>
+        </div>
+        <button id="sign-out" class="quiet">Sign out</button>
+      </header>
+
+      <section id="guard" aria-label="Lock and power">
+        <div class="lock">
+          <svg id="padlock" viewBox="28 -56 456 570" aria-hidden="true">
+            <g class="shackle">
+              <path class="edge" d="M150 202V130a106 106 0 0 1 212 0V262" />
+              <path d="M150 188V130a106 106 0 0 1 212 0V262" />
+            </g>
+            <path class="collar" d="M108 176h84v40h-84zM320 176h84v40h-84z" />
+            <path class="body" d="M108 204H404L450 250V452L404 498H108L62 452V250Z" />
+            <path class="plate" d="M142 252H370A32 32 0 0 0 402 284V418A32 32 0 0 0 370 450H142A32 32 0 0 0 110 418V284A32 32 0 0 0 142 252Z" />
+            <path class="keyhole" d="M256 303a33 33 0 0 1 18 60.6L282 402H230L238 363.6A33 33 0 0 1 256 303Z" />
+            <path class="fuse" pathLength="100" d="M256 204H404L450 250V452L404 498H108L62 452V250L108 204Z" />
+          </svg>
+          <p id="countdown" role="timer" hidden></p>
+        </div>
+        <p id="state" role="status"></p>
+        <p id="state-detail"></p>
+
+        <button id="cancel" class="primary" aria-describedby="state-detail" hidden></button>
+        <div id="controls">
+          <button id="lock" class="primary">Lock now</button>
+          <div id="power">
+            <button data-action="shutdown">Shut down</button>
+            <button data-action="reboot">Reboot</button>
+            <button data-action="logoff">Log off</button>
+          </div>
+        </div>
+        <p id="notice" role="alert"></p>
+      </section>
+
+      <main id="activity">
+        <section id="cpu" class="chart"></section>
+        <section id="memory" class="chart"></section>
+        <details id="history">
+          <summary>Show the last 5 minutes as a table</summary>
+          <table>
+            <thead>
+              <tr><th scope="col">Time</th><th scope="col">CPU</th><th scope="col">Memory</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </details>
+
+        <section aria-labelledby="storage-title">
+          <h2 id="storage-title">Storage</h2>
+          <ul id="storage"></ul>
+        </section>
+        <section id="battery" aria-labelledby="battery-title" hidden>
+          <h2 id="battery-title">Battery</h2>
+          <ul></ul>
+        </section>
+        <footer>
+          <span id="version"></span>
+          <a href="/docs">API documentation</a>
+        </footer>
+      </main>
+    </div>
+
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p>Unsaved work will be lost.</p>
+        <fieldset id="when">
+          <legend>When</legend>
+          <div class="choices">
+            <label><input type="radio" name="when" value="0" checked /><span>Now</span></label>
+            <label><input type="radio" name="when" value="10" /><span>10 min</span></label>
+            <label><input type="radio" name="when" value="30" /><span>30 min</span></label>
+            <label><input type="radio" name="when" value="60" /><span>1 hour</span></label>
+            <label><input type="radio" name="when" value="120" /><span>2 hours</span></label>
+            <label><input type="radio" name="when" value="other" /><span>Other</span></label>
+          </div>
+          <label id="minutes-row" hidden>
+            <input id="minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" value="45" required />
+            minutes (1 to 1440)
+          </label>
+        </fieldset>
+        <div class="answers">
+          <button value="" formnovalidate>Go back</button>
+          <button id="confirm-yes" class="danger" value="yes"></button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

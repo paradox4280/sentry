@@ -23,6 +23,7 @@ def pyinstaller_args(build_type: list[str], app_version: str) -> list[str]:
         f'--icon={assets / "icon.ico"}',
         f'--name=Sentry-{app_version}',
         f'--add-data={assets / "icon.png"}{os.pathsep}./assets/',
+        f'--add-data={ROOT / "app" / "web"}{os.pathsep}./app/web/',
         # The built app reads its version from this metadata.
         '--copy-metadata=sentry',
         f'--distpath={ROOT / "dist"}',

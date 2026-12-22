@@ -7,8 +7,9 @@ Sentry runs in the Windows system tray and lets you control your PC remotely, th
 - Lock, log off, reboot or shut down the PC, now or after a delay, and cancel a scheduled shutdown
 - See uptime, CPU, memory, disks, battery and whether the PC is locked
 - Telegram bot that only obeys the users you list, and asks before it shuts anything down
+- Web dashboard for your phone or PC, with live CPU and memory charts and a countdown you can cancel
 - HTTP API with API-key authentication, optional HTTPS and Swagger documentation
-- Tray menu to open the log, check for updates and, in the `.exe`, start Sentry with Windows
+- Tray menu to open the dashboard and the log, check for updates and, in the `.exe`, start Sentry with Windows
 
 ### Requirements
 
@@ -80,6 +81,14 @@ uv run -m app.main
 
 The log is in `%USERPROFILE%\.sentry\sentry.log`. You can open it from the tray menu.
 
+### Dashboard
+
+Choose **Open Dashboard** in the tray menu, or open `http://<address of the PC>:<port>/` in a browser and sign in with your `API_KEY`. **Show Server Info** in the tray menu gives the address to use on your phone, which must be on the same network. `server.host` has to be `0.0.0.0` for that.
+
+With **Stay signed in on this device** the browser keeps the key until you sign out. Otherwise it forgets the key when you close the tab.
+
+The dashboard only knows about shutdowns and reboots that were scheduled and cancelled with Sentry since it was last started.
+
 ### Telegram bot
 
 | Command | Action |
@@ -104,7 +113,7 @@ curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8000/api/shut
 | Endpoint | Action |
 | --- | --- |
 | `GET /api/ping`, `GET /api/health` | Check that Sentry is running (no key needed) |
-| `GET /api/status` | State of the PC |
+| `GET /api/status` | State of the PC, and any shutdown or reboot scheduled with Sentry |
 | `POST /api/lock`, `POST /api/logoff` | Lock, log off |
 | `POST /api/reboot`, `POST /api/shutdown` | Reboot, shut down (`timeout`, 2 by default) |
 | `POST /api/cancel` | Cancel a scheduled reboot or shutdown |

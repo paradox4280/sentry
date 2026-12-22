@@ -71,6 +71,28 @@ def test_server_info(monkeypatch, certfile, scheme):
     assert icon.notes == [f'Running at: {scheme}192.168.1.5:8000']
 
 
+@pytest.mark.parametrize(
+    ('host', 'certfile', 'url'),
+    [
+        ('0.0.0.0', None, 'http://127.0.0.1:8000/'),
+        ('192.168.1.5', 'c.pem', 'https://192.168.1.5:8000/'),
+        ('::', None, 'http://[::1]:8000/'),
+    ],
+)
+def test_open_dashboard_is_the_default_item(monkeypatch, host, certfile, url):
+    urls = []
+    monkeypatch.setattr(tray.webbrowser, 'open', urls.append)
+    monkeypatch.setattr(settings.server, 'host', host)
+    monkeypatch.setattr(settings.server, 'port', 8000)
+    monkeypatch.setattr(settings.server, 'ssl_certfile', certfile)
+    icon, items = start(monkeypatch)
+
+    assert items['Open Dashboard'].default
+    items['Open Dashboard'](icon)
+
+    assert urls == [url]
+
+
 def test_lan_address_falls_back(monkeypatch):
     def no_network(*args):
         raise OSError
