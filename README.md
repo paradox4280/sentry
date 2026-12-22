@@ -111,6 +111,8 @@ To see the screen from another device, choose **Settings** in the tray menu and 
 
 Sentry can put the PC to sleep but not wake it up, because it sleeps too.
 
+The dashboard only knows about shutdowns and reboots that were scheduled and cancelled with Sentry since it was last started.
+
 #### Schedules
 
 Add them in the settings. Before a scheduled shutdown, reboot or sleep there is a warning of 5 minutes on the PC and in Telegram, and you can cancel it on the dashboard, in the tray menu or with `/cancel`.
@@ -118,8 +120,6 @@ Add them in the settings. Before a scheduled shutdown, reboot or sleep there is 
 - **Wait until nobody is using the PC** starts the 5 minutes only when nobody has pressed a key, moved the mouse or watched a film for as long as you choose. If somebody comes back in that time, it waits again. While it waits, you can still cancel it in the tray menu or with `/cancel`. After 6 hours it gives up until the next time.
 - **Skip** leaves out the next time only.
 - A time at which the PC was off or asleep is not made up.
-
-The dashboard only knows about shutdowns and reboots that were scheduled and cancelled with Sentry since it was last started.
 
 ### Telegram bot
 
