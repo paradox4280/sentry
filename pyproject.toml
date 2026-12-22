@@ -1,17 +1,55 @@
 [project]
 name = "sentry"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A system management application featuring two separate interfaces: a Telegram bot and a FastAPI-based HTTP API, each independently providing system management functionalities."
 readme = "README.md"
-requires-python = ">=3.15"
+requires-python = ">=3.15.1"
 dependencies = [
     "fastapi[standard]>=0.141.1",
     "python-telegram-bot>=22.8",
     "pillow>=12.3.0",
+    "psutil>=7.0.0",
     "pystray>=0.19.5",
 ]
 
 [dependency-groups]
 dev = [
     "pyinstaller>=6.22.0",
+    "pytest>=9.0.0",
+    "ruff>=0.14.0",
 ]
+
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+# The version comes from the latest git tag (v1.2.3 -> 1.2.3), so it is never
+# written down in the code. The release workflow creates the tags.
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+fallback_version = "0.0.0"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+# Work the version out again whenever there is a new commit or tag.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { git = { commit = true, tags = true } },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Security", "fastapi.Depends"]
+
+[tool.ruff.format]
+quote-style = "single"

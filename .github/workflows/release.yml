@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    # workflow_dispatch can be started from any branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version
+        shell: bash
+        env:
+          BUMP: ${{ inputs.bump || 'auto' }}
+        run: |
+          version=$(python scripts/next_version.py --bump "$BUMP" | tr -d '\r')
+          if [ -z "$version" ]; then
+            echo 'No release: nothing since the last tag calls for one.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: env.VERSION != ''
+        with:
+          # Build the release from scratch.
+          enable-cache: false
+
+      # The tag stays local: gh release create makes the real one.
+      - name: Tag locally and install
+        if: env.VERSION != ''
+        shell: bash
+        run: |
+          git tag "v$VERSION"
+          uv sync --locked
+
+      - name: Check the version
+        if: env.VERSION != ''
+        shell: bash
+        run: |
+          built=$(uv run --locked python -m app.core.version | tr -d '\r')
+          if [ "$built" != "$VERSION" ]; then
+            echo "::error::The app reports version $built, expected $VERSION"
+            exit 1
+          fi
+
+      - name: Build
+        if: env.VERSION != ''
+        run: uv run --locked python scripts/build.py
+
+      - name: Smoke test
+        if: env.VERSION != ''
+        shell: bash
+        run: |
+          mv "dist/Sentry-$VERSION.exe" "dist/Sentry-v$VERSION.exe"
+          uv run --locked python scripts/smoke_test.py "dist/Sentry-v$VERSION.exe" --version "$VERSION"
+
+      - name: Checksum
+        if: env.VERSION != ''
+        shell: bash
+        working-directory: dist
+        run: sha256sum "Sentry-v$VERSION.exe" > "Sentry-v$VERSION.exe.sha256"
+
+      - name: Create the release
+        if: env.VERSION != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" \
+            "dist/Sentry-v$VERSION.exe" "dist/Sentry-v$VERSION.exe.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Sentry v$VERSION" \
+            --generate-notes
