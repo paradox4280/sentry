@@ -53,7 +53,7 @@ class CloseApp(BaseModel):
 
 
 class Scheduled(BaseModel):
-    action: Literal['reboot', 'shutdown']
+    action: Literal['reboot', 'shutdown', 'sleep']
     delay: int
     seconds_left: int
 

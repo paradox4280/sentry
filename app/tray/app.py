@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import sys
@@ -10,7 +11,9 @@ from pystray import Icon, Menu, MenuItem
 
 from app.core.log import LOG_FILE
 from app.core.version import __version__
-from app.services import autostart, network, sign_in, updates
+from app.services import autostart, network, schedules, sign_in, updates
+from app.services.errors import SystemCommandError, ensure_success
+from app.services.system import SystemControl
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +44,19 @@ def open_log(icon: Icon) -> None:
         icon.notify(str(LOG_FILE), 'Log file')
 
 
+def planned() -> str | None:
+    scheduled = SystemControl.scheduled()
+    return scheduled.action if scheduled else schedules.waiting()
+
+
+async def cancel_planned(icon: Icon) -> None:
+    try:
+        ensure_success(await schedules.cancel())
+    except SystemCommandError as error:
+        icon.notify(error.err, 'Sentry')
+    icon.update_menu()
+
+
 def toggle_autostart(icon: Icon) -> None:
     autostart.set_enabled(not autostart.is_enabled())
 
@@ -60,10 +76,13 @@ def check_for_updates(icon: Icon) -> None:
         webbrowser.open(updates.RELEASES_PAGE)
 
 
-def start_tray(on_exit: Callable[[], None]) -> Icon:
+def start_tray(on_exit: Callable[[], None], loop: asyncio.AbstractEventLoop) -> Icon:
     def exit_app(icon: Icon) -> None:
         icon.stop()
         on_exit()
+
+    def cancel(icon: Icon) -> None:
+        asyncio.run_coroutine_threadsafe(cancel_planned(icon), loop)
 
     def check_in_background(icon: Icon) -> None:
         # A slow request must not freeze the menu.
@@ -72,6 +91,11 @@ def start_tray(on_exit: Callable[[], None]) -> Icon:
     menu = Menu(
         MenuItem(f'Sentry {__version__}', None, enabled=False),
         Menu.SEPARATOR,
+        MenuItem(
+            lambda _: f'Cancel {(planned() or "").capitalize()}',
+            cancel,
+            visible=lambda _: planned() is not None,
+        ),
         MenuItem('Open Dashboard', open_dashboard, default=True),
         MenuItem('Settings', open_settings),
         MenuItem('Show Server Info', show_server_info),

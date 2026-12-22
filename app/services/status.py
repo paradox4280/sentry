@@ -31,7 +31,7 @@ def _disks() -> list[Disk]:
     return disks
 
 
-def _battery() -> Battery | None:
+def get_battery() -> Battery | None:
     if not hasattr(psutil, 'sensors_battery'):
         return None
 
@@ -52,7 +52,7 @@ def _collect(locked: bool | None) -> SystemStatus:
         cpu_percent=psutil.cpu_percent(interval=0.5),
         memory=Usage(used=memory.used, total=memory.total, percent=memory.percent),
         disks=_disks(),
-        battery=_battery(),
+        battery=get_battery(),
         locked=locked,
         scheduled=SystemControl.scheduled(),
         volume=get_volume(),

@@ -16,6 +16,7 @@ from app.schemas.system import Scheduled
 CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 MAX_DELAY = 86400  # seconds
+NOTHING_TO_CANCEL = 'No scheduled shutdown to cancel'
 CLOSING_TIME = 60  # seconds Windows may need to close everything after the delay
 ANSWER_TIME = 2  # seconds for the answer to get out before the PC sleeps
 
@@ -170,6 +171,20 @@ class SystemControl:
         )
 
     @staticmethod
+    def countdown() -> object | None:
+        """Something that stays the same until this countdown ends or is cancelled."""
+        return SystemControl._scheduled if SystemControl.scheduled() else None
+
+    @staticmethod
+    def forget_countdown() -> None:
+        SystemControl._scheduled = None
+
+    @staticmethod
+    def sleep_after(delay: int) -> None:
+        """Show a countdown. Windows has none for this, so the caller does the rest."""
+        SystemControl._remember('sleep', delay)
+
+    @staticmethod
     async def log_off() -> str | dict[str, Any]:
         return await SystemControl._shutdown('/l', 'Logged off 🚫')
 
@@ -205,7 +220,11 @@ class SystemControl:
         result = await SystemControl._shutdown('/a', 'Scheduled shutdown cancelled ✅')
 
         if isinstance(result, dict) and result['code'] == 1116:
-            result = 'No scheduled shutdown to cancel'
+            scheduled = SystemControl.scheduled()
+            if scheduled and scheduled.action == 'sleep':
+                result = 'Scheduled sleep cancelled ✅'
+            else:
+                result = NOTHING_TO_CANCEL
         if isinstance(result, str):
             SystemControl._scheduled = None
         return result

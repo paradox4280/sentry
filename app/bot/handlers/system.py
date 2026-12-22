@@ -11,7 +11,7 @@ from telegram.ext import ContextTypes
 
 from app.core.config import settings
 from app.schemas.system import SystemStatus, Volume
-from app.services import sound
+from app.services import schedules, sound
 from app.services.errors import SystemCommandError, ensure_success
 from app.services.status import get_status
 from app.services.system import MAX_DELAY, SystemControl
@@ -23,7 +23,7 @@ COMMANDS = [
     ('logoff', 'Log off the device'),
     ('reboot', 'Reboot the device, e.g. /reboot 10m'),
     ('shutdown', 'Shutdown the device, e.g. /shutdown 2h'),
-    ('cancel', 'Cancel a scheduled shutdown or reboot'),
+    ('cancel', 'Cancel a planned shutdown, reboot or sleep'),
     ('volume', 'Show or change the volume, e.g. /volume 30'),
     ('mute', 'Mute the sound, or switch it on again'),
     ('play', 'Play or pause'),
@@ -158,7 +158,7 @@ async def lock_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def cancel_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await reply(update.message, await outcome(SystemControl.cancel()))
+    await reply(update.message, await outcome(schedules.cancel()))
 
 
 async def ask(message: Message, action: str, delay: int | None) -> None:

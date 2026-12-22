@@ -3,6 +3,7 @@ import logging
 import segno
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.routes import schedules
 from app.api.routes.system import _AUTH_RESPONSES
 from app.bot import bot
 from app.core.config import settings
@@ -18,7 +19,7 @@ from app.schemas.settings import (
     SettingsView,
     SignInCode,
 )
-from app.services import devices, network, sign_in
+from app.services import alerts, devices, network, sign_in
 from app.services import settings as service
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,8 @@ def sign_in_device(request: Request) -> Key:
         return Key(key=present)
     name = devices.describe(request.headers.get('User-Agent', ''))
     logger.info('Signed in %s: %s', client_address(request), name)
+    if not is_on_this_pc(request):
+        alerts.report('sign_in', f'A new device is signed in: {name}.')
     return Key(key=devices.add(name))
 
 
@@ -94,6 +97,7 @@ async def show(request: Request, caller: Caller) -> SettingsView:
             has_token=bool(settings.BOT_TOKEN),
             allowed_users=settings.bot.allowed_users,
             notify_on_start=settings.bot.notify_on_start,
+            alerts=settings.bot.alerts,
             state='off' if settings.bot.disable else bot.status.state,
             name=bot.status.name,
         ),
@@ -102,6 +106,7 @@ async def show(request: Request, caller: Caller) -> SettingsView:
             DeviceView(is_this=device is caller, **device.model_dump())
             for device in devices.all_devices()
         ],
+        schedules=schedules.current(),
         restarting=service.is_restarting(),
         problem=service.problem,
     )

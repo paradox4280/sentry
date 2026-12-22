@@ -2,6 +2,7 @@
 
 import { call, changeKey, forgetKey, isRemembered, key, RefusedKey } from './api.js';
 import { $, ask, explain, keepFocus, say } from './page.js';
+import { closeSchedules, setUpSchedules, showSchedules } from './schedules.js';
 
 const LOOK = 3000; // ms between two looks at the settings
 const RESTART = 20000; // ms that a restart may take
@@ -17,6 +18,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const form = $('settings-form');
 const { host, port, screenshots, bot, token, users, notify } = form.elements;
+const alerts = [...form.elements.alert];
 const fields = [
   [host, 'value'],
   [port, 'value'],
@@ -24,6 +26,7 @@ const fields = [
   [bot, 'checked'],
   [users, 'value'],
   [notify, 'checked'],
+  ...alerts.map((box) => [box, 'checked']),
 ];
 
 let view = null; // the last answer, which the fields follow until they are edited
@@ -42,6 +45,7 @@ export function closeSettings() {
   view = null;
   hideCode();
   $('new-key-question').close('');
+  closeSchedules();
   for (const id of ['settings-problem', 'connect-result', 'devices-result', 'key-result']) {
     say(id, '');
   }
@@ -65,6 +69,12 @@ async function look() {
     if (!view) say('settings-problem', `${reason} This page keeps trying.`);
   }
   if (!document.hidden) timer = setTimeout(look, LOOK);
+}
+
+/** After a change that does not belong to the form. */
+async function lookAgain() {
+  // The end of a save shows everything anyway.
+  if (view && !$('settings-fields').disabled) await look();
 }
 
 // Showing the settings
@@ -98,6 +108,7 @@ function show(answer) {
   $('screenshots-elsewhere').hidden = !screenshots.disabled;
   say('settings-problem', answer.problem ?? '');
   showAddresses(answer);
+  showSchedules(answer.schedules);
   showDevices(answer.devices, known);
   showChoices();
   $('settings-body').hidden = false;
@@ -112,6 +123,7 @@ function fieldValues({ host, port, screenshots, bot }) {
     bot.enabled,
     bot.allowed_users.join(' '),
     bot.notify_on_start,
+    ...alerts.map((box) => bot.alerts.includes(box.value)),
   ];
 }
 
@@ -209,8 +221,7 @@ async function removeDevice(device, button) {
   } catch (error) {
     if (view) explain('devices-result', error);
   }
-  // The end of a save shows the devices anyway.
-  if (view && !$('settings-fields').disabled) await look();
+  await lookAgain();
   button.disabled = false;
   keepFocus(button.isConnected ? button : $('devices-title'));
 }
@@ -297,10 +308,12 @@ function changes() {
     bot_enabled: bot.checked,
     allowed_users: view.bot.allowed_users,
     notify_on_start: view.bot.notify_on_start,
+    alerts: view.bot.alerts,
   };
   if (bot.checked) {
     change.allowed_users = (users.value.match(/\d+/g) ?? []).map(Number);
     change.notify_on_start = notify.checked;
+    change.alerts = alerts.filter((box) => box.checked).map((box) => box.value);
     if (token.value.trim()) change.bot_token = token.value.trim();
   }
   return change;
@@ -408,6 +421,7 @@ async function makeKey() {
   }
 }
 
+setUpSchedules(lookAgain);
 form.addEventListener('submit', save);
 form.addEventListener('input', () => {
   showChoices();

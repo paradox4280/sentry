@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ os.environ['BOT_TOKEN'] = '123:test-token'
 def own_settings(tmp_path, monkeypatch):
     # No test may touch the settings of the person who runs it.
     from app.core.config import Settings, settings
-    from app.services import devices, lockout
+    from app.services import alerts, devices, lockout, schedules
     from app.services import settings as service
 
     home = tmp_path / 'home'
@@ -26,6 +27,13 @@ def own_settings(tmp_path, monkeypatch):
         monkeypatch.setattr(service, name, None)
     monkeypatch.setattr(devices, '_devices', None)
     monkeypatch.setattr(lockout, '_clients', {})
+    monkeypatch.setattr(schedules, '_schedules', None)
+    monkeypatch.setattr(schedules, '_runs', {})
+    monkeypatch.setattr(schedules, '_last', {})
+    monkeypatch.setattr(schedules, '_turn', asyncio.Lock())
+    alerts._messages.clear()
+    for name in ('_was_locked', '_battery_is_low', '_next_slow_look', '_quiet_until'):
+        monkeypatch.setattr(alerts, name, getattr(alerts, name))
 
 
 @pytest.fixture(autouse=True)

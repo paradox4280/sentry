@@ -31,7 +31,7 @@ def free_port() -> int:
 def app_env(monkeypatch):
     env = {'icon': FakeIcon(), 'bot': [], 'calls': []}
 
-    def start_tray(on_exit):
+    def start_tray(on_exit, loop):
         env['exit'] = on_exit
         return env['icon']
 
