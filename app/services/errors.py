@@ -7,6 +7,8 @@ _ERROR_MAP: dict[int, tuple[int, str]] = {
     -4: (500, 'OS error while running command'),
     -5: (500, 'Invalid command arguments'),
     -6: (400, 'Not supported on this OS'),
+    5: (403, 'Access denied'),
+    1190: (409, 'A shutdown is already scheduled'),
 }
 
 

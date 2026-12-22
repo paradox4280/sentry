@@ -4,7 +4,15 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
+import psutil
+
 CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+MAX_DELAY = 86400  # seconds
+
+
+def _unsupported() -> dict[str, Any]:
+    return {'code': -6, 'out': '', 'err': ''}
 
 
 class SystemControl:
@@ -49,6 +57,13 @@ class SystemControl:
                 'err': f'Command not found: {command}',
             }
 
+        except PermissionError as error:
+            return {
+                'code': -3,
+                'out': '',
+                'err': f'Permission denied: {error}',
+            }
+
         except OSError as error:
             return {
                 'code': -4,
@@ -67,6 +82,9 @@ class SystemControl:
     async def _shutdown(
         flags: str | Sequence[str], message: str
     ) -> str | dict[str, Any]:
+        if sys.platform != 'win32':
+            return _unsupported()
+
         if isinstance(flags, str):
             flags = [flags]
 
@@ -80,36 +98,33 @@ class SystemControl:
 
     @staticmethod
     async def is_locked() -> bool:
-        result = await SystemControl.run(['tasklist', '/FO', 'CSV', '/NH'])
-        out = result['out']
+        def logon_screen_is_running() -> bool:
+            return any(
+                (process.info['name'] or '').lower() == 'logonui.exe'
+                for process in psutil.process_iter(['name'])
+            )
 
-        return any(
-            line.split(',')[0].strip('"').lower() == 'logonui.exe'
-            for line in out.splitlines()
-            if line.strip()
-        )
+        return await asyncio.to_thread(logon_screen_is_running)
 
     @staticmethod
     async def lock() -> str | dict[str, Any]:
         if sys.platform != 'win32':
-            return 'Lock is not supported on this OS'
+            return _unsupported()
 
         if await SystemControl.is_locked():
             return 'Already Locked 🔒'
 
-        result = await SystemControl.run(
-            'rundll32.exe user32.dll,LockWorkStation', shell=True
-        )
+        result = await SystemControl.run(['rundll32.exe', 'user32.dll,LockWorkStation'])
         if result['code'] == 0:
             return 'Locked 🔒'
         return result
 
     @staticmethod
-    async def reboot(timeout) -> str | dict[str, Any]:
+    async def reboot(timeout: int = 2) -> str | dict[str, Any]:
         return await SystemControl._shutdown(['/r', '/t', str(timeout)], 'Reboot 🔄')
 
     @staticmethod
-    async def shutdown(timeout) -> str | dict[str, Any]:
+    async def shutdown(timeout: int = 2) -> str | dict[str, Any]:
         return await SystemControl._shutdown(['/s', '/t', str(timeout)], 'Shutdown 💥')
 
     @staticmethod
