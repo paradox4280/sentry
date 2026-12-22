@@ -3,23 +3,40 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from app.core.security import authenticate
-from app.schemas.system import Error, Success
+from app.schemas.system import Error, Success, SystemStatus
 from app.services.errors import ensure_success
-from app.services.system import SystemControl
+from app.services.status import get_status
+from app.services.system import MAX_DELAY, SystemControl
 
 router = APIRouter(prefix='/api', tags=['System'], dependencies=[Depends(authenticate)])
 
 _TIMEOUT = Annotated[
     int,
-    Query(ge=1, le=3600, description='Seconds to wait before the action executes.'),
+    Query(
+        ge=1, le=MAX_DELAY, description='Seconds to wait before the action executes.'
+    ),
 ]
 
+_AUTH_RESPONSES = {401: {'description': 'Invalid or missing API key'}}
+
 _ERROR_RESPONSES = {
+    **_AUTH_RESPONSES,
     400: {'model': Error, 'description': 'Unsupported on this OS'},
     403: {'model': Error, 'description': 'Permission denied'},
+    409: {'model': Error, 'description': 'A shutdown is already scheduled'},
     500: {'model': Error, 'description': 'Command failed'},
     504: {'model': Error, 'description': 'Command timed out'},
 }
+
+
+@router.get(
+    '/status',
+    response_model=SystemStatus,
+    responses=_AUTH_RESPONSES,
+    summary='System status',
+)
+async def status():
+    return await get_status()
 
 
 @router.post(

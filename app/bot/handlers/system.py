@@ -1,43 +1,230 @@
-from telegram import Message, Update
+import logging
+import re
+import time
+from collections.abc import Awaitable
+from html import escape
+from typing import Any
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 from telegram.ext import ContextTypes
 
-from app.services.system import SystemControl
+from app.core.config import settings
+from app.schemas.system import SystemStatus
+from app.services.errors import SystemCommandError, ensure_success
+from app.services.status import get_status
+from app.services.system import MAX_DELAY, SystemControl
+
+COMMANDS = [
+    ('status', 'Show the status of the device'),
+    ('lock', 'Lock the device'),
+    ('logoff', 'Log off the device'),
+    ('reboot', 'Reboot the device, e.g. /reboot 10m'),
+    ('shutdown', 'Shutdown the device, e.g. /shutdown 2h'),
+    ('cancel', 'Cancel a scheduled shutdown or reboot'),
+    ('help', 'Show the commands'),
+]
+
+DEFAULT_DELAY = 2
+CONFIRM_SECONDS = 60
+UNITS = {'': 1, 's': 1, 'm': 60, 'h': 3600}
+# action -> (label, SystemControl method)
+ACTIONS = {
+    'shutdown': ('Shut down', 'shutdown'),
+    'reboot': ('Reboot', 'reboot'),
+    'logoff': ('Log off', 'log_off'),
+}
+# action:delay:time asked
+CALLBACK_DATA = re.compile(r'(shutdown|reboot|logoff):(\d{0,5}):(\d{1,11})', re.ASCII)
+DISMISS = 'dismiss'
+
+logger = logging.getLogger(__name__)
 
 
-async def reply(message: Message, text: str, *, html: bool = True) -> None:
+async def reply(
+    message: Message,
+    text: str,
+    *,
+    html: bool = True,
+    markup: InlineKeyboardMarkup | None = None,
+) -> None:
     await message.reply_text(
         text=text,
         parse_mode='HTML' if html else None,
         disable_web_page_preview=True,
+        reply_markup=markup,
     )
+
+
+def parse_delay(text: str) -> int:
+    match = re.fullmatch(r'(\d+)([smh]?)', text, re.ASCII | re.IGNORECASE)
+    if match:
+        seconds = int(match[1]) * UNITS[match[2].lower()]
+        if 1 <= seconds <= MAX_DELAY:
+            return seconds
+    raise ValueError(f'Invalid delay: {text!r}')
+
+
+def describe_delay(seconds: int) -> str:
+    for size, unit in ((3600, 'hour'), (60, 'minute'), (1, 'second')):
+        if seconds % size == 0:
+            count = seconds // size
+            return f'{count} {unit}' + ('' if count == 1 else 's')
+
+
+def format_status(status: SystemStatus) -> str:
+    gb = 1024**3
+    days, rest = divmod(status.uptime_seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+
+    lines = [
+        f'<b>Sentry {escape(status.version)}</b> on <b>{escape(status.hostname)}</b>',
+        f'OS: {escape(status.os)}',
+        f'Uptime: {days}d {hours}h {rest // 60}m',
+        f'CPU: {status.cpu_percent:.0f}%',
+    ]
+    usages = [('Memory', status.memory)]
+    usages += [(f'Disk {disk.mount}', disk) for disk in status.disks]
+    for name, usage in usages:
+        lines.append(
+            f'{escape(name)}: {usage.used / gb:.1f} / {usage.total / gb:.1f} GB '
+            f'({usage.percent:.0f}%)'
+        )
+    if status.battery is not None:
+        charging = ' (charging)' if status.battery.charging else ''
+        lines.append(f'Battery: {status.battery.percent:.0f}%{charging}')
+    if status.locked is not None:
+        lines.append('Screen: ' + ('locked' if status.locked else 'unlocked'))
+
+    return '\n'.join(lines)
+
+
+async def outcome(command: Awaitable[str | dict[str, Any]]) -> str:
+    try:
+        return escape(ensure_success(await command))
+    except SystemCommandError as error:
+        return f'❌ Failed: {escape(error.err)}'
 
 
 async def help_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = (
-        '<b>Available Commands</b>:\n'
-        '/lock - Lock the device\n'
-        '/logoff - Log off the device\n'
-        '/reboot - Reboot the device\n'
-        '/shutdown - Shutdown the device'
-    )
+    user_id = update.effective_user.id
+    if user_id not in settings.bot.allowed_users:
+        msg = (
+            f'Your Telegram user ID is <code>{user_id}</code>.\n'
+            'It must be added to <code>allowed_users</code> in '
+            '<code>config.json</code>.'
+        )
+    else:
+        msg = '<b>Available Commands</b>:\n' + '\n'.join(
+            f'/{name} - {escape(description)}' for name, description in COMMANDS
+        )
     await reply(update.message, msg)
+
+
+async def unauthorised_handler(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    user = update.effective_user
+    logger.warning('Unauthorised command from user %s', user.id if user else None)
+
+
+async def status_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await reply(update.message, format_status(await get_status()))
 
 
 async def lock_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = await SystemControl.lock()
-    await reply(update.message, msg)
+    await reply(update.message, await outcome(SystemControl.lock()))
+
+
+async def cancel_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await reply(update.message, await outcome(SystemControl.cancel()))
+
+
+async def ask(message: Message, action: str, delay: int | None) -> None:
+    label = ACTIONS[action][0]
+    when = 'now' if delay is None else f'in {describe_delay(delay)}'
+    data = f'{action}:{"" if delay is None else delay}:{int(time.time())}'
+    markup = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton('Confirm', callback_data=data),
+                InlineKeyboardButton('Cancel', callback_data=DISMISS),
+            ]
+        ]
+    )
+    msg = f'<b>{label}</b> the device {when}?\nUnsaved work will be lost.'
+    await reply(message, msg, markup=markup)
+
+
+async def ask_with_delay(message: Message, action: str, args: list[str]) -> None:
+    try:
+        delay = parse_delay(' '.join(args)) if args else DEFAULT_DELAY
+    except ValueError:
+        msg = (
+            f'Usage: <code>/{action} [delay]</code>, for example 90, 90s, 10m or 2h '
+            f'(at most {describe_delay(MAX_DELAY)}).'
+        )
+        await reply(message, msg)
+        return
+    await ask(message, action, delay)
 
 
 async def reboot_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = await SystemControl.reboot()
-    await reply(update.message, msg)
+    await ask_with_delay(update.message, 'reboot', context.args)
 
 
 async def shutdown_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = await SystemControl.shutdown()
-    await reply(update.message, msg)
+    await ask_with_delay(update.message, 'shutdown', context.args)
 
 
 async def log_off_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = await SystemControl.log_off()
-    await reply(update.message, msg)
+    if context.args:
+        await reply(update.message, 'Usage: <code>/logoff</code> (it takes no delay)')
+        return
+    await ask(update.message, 'logoff', None)
+
+
+async def confirmed(data: str) -> str:
+    if data == DISMISS:
+        return 'Cancelled. Nothing was done.'
+
+    invalid = 'That button is not valid.'
+    match = CALLBACK_DATA.fullmatch(data)
+    if match is None:
+        return invalid
+
+    action, delay, asked_at = match.groups()
+    if action == 'logoff':
+        if delay:
+            return invalid
+    elif not (delay and 1 <= int(delay) <= MAX_DELAY):
+        return invalid
+
+    if not 0 <= time.time() - int(asked_at) <= CONFIRM_SECONDS:
+        return 'This question has expired. Send the command again.'
+
+    method = getattr(SystemControl, ACTIONS[action][1])
+    return await outcome(method(int(delay)) if delay else method())
+
+
+async def confirm_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    # CallbackQueryHandler has no user filter, so check here.
+    query = update.callback_query
+    if query.from_user.id not in settings.bot.allowed_users:
+        logger.warning('Unauthorised button press from user %s', query.from_user.id)
+        await query.answer('Not allowed')
+        return
+
+    await query.answer()
+
+    # The buttons can be pressed again before the edit below removes them.
+    answered = context.bot_data.setdefault('answered', set())
+    question = (query.message.chat.id, query.message.message_id)
+    if question in answered:
+        return
+    answered.add(question)
+
+    await query.edit_message_text(await confirmed(query.data or ''), parse_mode='HTML')
+
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.error('Error while handling an update', exc_info=context.error)

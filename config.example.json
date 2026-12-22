@@ -1,10 +1,13 @@
 {
     "server": {
         "host": "0.0.0.0",
-        "port": 8000
+        "port": 8000,
+        "ssl_certfile": null,
+        "ssl_keyfile": null
     },
     "bot": {
         "disable": false,
-        "allowed_users": []
+        "allowed_users": [],
+        "notify_on_start": true
     }
 }

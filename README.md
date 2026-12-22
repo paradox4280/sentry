@@ -1,58 +1,49 @@
 # Sentry
 
-Sentry is a system management application combining a Telegram bot and a FastAPI-based HTTP API.
+Sentry runs in the Windows system tray and lets you control your PC remotely, through a Telegram bot and an HTTP API.
 
 ### Features
 
-- Telegram bot for system management
-- FastAPI HTTP API
-- API-key authentication
-- Health monitoring endpoints
-- System management endpoints
-- Pydantic request/response validation
-- Environment-based configuration
-- Automatic OpenAPI/Swagger documentation
+- Lock, log off, reboot or shut down the PC, now or after a delay, and cancel a scheduled shutdown
+- See uptime, CPU, memory, disks, battery and whether the PC is locked
+- Telegram bot that only obeys the users you list, and asks before it shuts anything down
+- HTTP API with API-key authentication, optional HTTPS and Swagger documentation
+- Tray menu to open the log, check for updates and, in the `.exe`, start Sentry with Windows
 
 ### Requirements
 
-- Python 3.15+
-- [uv](https://docs.astral.sh/uv/)
+- Windows
+- To run from source: Python 3.15.1+ and [uv](https://docs.astral.sh/uv/)
 
-### Installation
+## Installation
 
-Clone the repository:
+Download the latest `.exe` from the [releases page](https://github.com/paradox4280/sentry/releases/latest), or run it from source:
 
 ```bash
-git clone https://github.com/username/sentry.git
+git clone https://github.com/paradox4280/sentry.git
 cd sentry
-```
-
-### Install dependencies:
-
-```bash
 uv sync
 ```
 
-### Create the environment file:
+## Configuration
+
+Sentry needs a `.env` and a `config.json`. It looks for each one in the folder it is started from, then next to the `.exe`, then in `.sentry` in your user folder (`%USERPROFILE%\.sentry`). From source, start with the examples:
 
 ```bash
 cp .env.example .env
-```
-
-### Configure the required environment variables in `.env`:
-
-```env
-API_KEY=your-secret-api-key
-API_TOKEN=your-telegram-bot-token
-```
-
-## Create the configuration file:
-
-```bash
 cp config.example.json config.json
 ```
 
-## Configure the required values in `config.json`:
+`.env` holds the secrets:
+
+```env
+API_KEY=your-secret-api-key
+BOT_TOKEN=your-telegram-bot-token
+```
+
+Use a long random `API_KEY`. Get a `BOT_TOKEN` from [@BotFather](https://t.me/BotFather). You can leave it empty if the bot is disabled.
+
+`config.json` holds the rest:
 
 ```json
 {
@@ -62,14 +53,83 @@ cp config.example.json config.json
     },
     "bot": {
         "disable": false,
-        "allowed_users": ["your-telegram-user-id-or-ids-separated-by-commas"]
+        "allowed_users": [123456789],
+        "notify_on_start": true
     }
 }
 ```
-Replace the placeholder with your Telegram user ID or a comma-separated list of user IDs.
 
-### Start the application:
+| Setting | Meaning |
+| --- | --- |
+| `server.host` | `0.0.0.0` accepts connections from your network, `127.0.0.1` only from this PC |
+| `server.port` | Port of the HTTP API |
+| `server.ssl_certfile`, `server.ssl_keyfile` | Full paths to a certificate and its key. Set both to use HTTPS |
+| `bot.disable` | `true` runs the HTTP API without the bot |
+| `bot.allowed_users` | Telegram user IDs that may control the PC. Send the bot `/start` to see yours |
+| `bot.notify_on_start` | Sends the allowed users a message when Sentry comes online |
+
+Without HTTPS the API key crosses the network unencrypted, so do not open the port to the internet.
+
+## Usage
+
+Run the `.exe`, or from source:
 
 ```bash
 uv run -m app.main
 ```
+
+The log is in `%USERPROFILE%\.sentry\sentry.log`. You can open it from the tray menu.
+
+### Telegram bot
+
+| Command | Action |
+| --- | --- |
+| `/status` | Show the state of the PC |
+| `/lock` | Lock the PC |
+| `/logoff` | Log off |
+| `/reboot [delay]` | Reboot, for example `/reboot 10m` |
+| `/shutdown [delay]` | Shut down, for example `/shutdown 2h` |
+| `/cancel` | Cancel a scheduled reboot or shutdown |
+
+A delay is a number of seconds, or a number with `s`, `m` or `h`, up to 24 hours. Commands sent while the PC is off are ignored when it starts again.
+
+### HTTP API
+
+Send the key in the `X-API-Key` header. `timeout` is the delay in seconds.
+
+```bash
+curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8000/api/shutdown?timeout=600"
+```
+
+| Endpoint | Action |
+| --- | --- |
+| `GET /api/ping`, `GET /api/health` | Check that Sentry is running (no key needed) |
+| `GET /api/status` | State of the PC |
+| `POST /api/lock`, `POST /api/logoff` | Lock, log off |
+| `POST /api/reboot`, `POST /api/shutdown` | Reboot, shut down (`timeout`, 2 by default) |
+| `POST /api/cancel` | Cancel a scheduled reboot or shutdown |
+
+The full documentation is at `/docs` on the running server.
+
+## Development
+
+```bash
+uv run pytest
+uv run ruff check
+uv run python scripts/build.py   # builds dist/Sentry-<version>.exe
+```
+
+### Releases
+
+Releases are automatic, and the version number is not written anywhere in the code. Every push or merge to `main` runs the tests, picks the next version, builds the `.exe` and publishes it as a GitHub release.
+
+The commit messages since the last release decide the version. With squash merging, that is the pull request title, or the commit message if the pull request has a single commit:
+
+| Message | Example | Version |
+| --- | --- | --- |
+| `feat: ...` | `feat: add volume control` | 0.1.0 → 0.2.0 |
+| `docs:`, `test:`, `ci:`, `chore:`, `style:`, `build:`, `refactor:` | `docs: fix a typo` | No release |
+| `feat!: ...` or `BREAKING CHANGE:` in the text | `feat!: rename the config keys` | 1.4.2 → 2.0.0 (0.1.0 → 0.2.0 before 1.0) |
+| Anything else | `fix: tray icon stays after exit` | 0.1.0 → 0.1.1 |
+
+To choose the version step yourself, for example to go to 1.0.0, open **Actions → Release → Run workflow** and pick `major`, `minor` or `patch`. This needs at least one commit since the last release. A `docs:` or `chore:` commit will do, since it does not make a release by itself.

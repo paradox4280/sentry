@@ -13,3 +13,30 @@ class Error(BaseModel):
     code: int
     out: str
     err: str
+
+
+class Usage(BaseModel):
+    used: int
+    total: int
+    percent: float
+
+
+class Disk(Usage):
+    mount: str
+
+
+class Battery(BaseModel):
+    percent: float
+    charging: bool
+
+
+class SystemStatus(BaseModel):
+    version: str
+    hostname: str
+    os: str
+    uptime_seconds: int
+    cpu_percent: float
+    memory: Usage
+    disks: list[Disk]
+    battery: Battery | None
+    locked: bool | None
