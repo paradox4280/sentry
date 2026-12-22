@@ -72,6 +72,41 @@ def test_settings_errors_reach_the_log(home, monkeypatch, caplog):
     assert 'API_KEY' in caplog.text
 
 
+def test_first_start_creates_settings_that_work(home, monkeypatch):
+    env_file = home / '.sentry' / '.env'
+    monkeypatch.setitem(Settings.model_config, 'env_file', env_file)
+    assert config.is_first_start()
+
+    settings = config.load_settings(first_start=True)
+
+    assert len(settings.API_KEY) >= 32
+    assert settings.bot.disable
+    assert settings.server.host == '127.0.0.1'
+    assert settings.API_KEY in env_file.read_text(encoding='utf-8')
+    assert not config.is_first_start()
+    assert Settings(_env_file=env_file) == settings
+
+
+def test_first_start_avoids_a_port_in_use(home, monkeypatch):
+    env_file = home / '.sentry' / '.env'
+    monkeypatch.setitem(Settings.model_config, 'env_file', env_file)
+    monkeypatch.setattr(config, 'can_listen', lambda host, port: port >= 8445)
+
+    assert config.load_settings(first_start=True).server.port == 8445
+
+
+@pytest.mark.parametrize('present', ['.env', 'config.json', 'variable'])
+def test_nothing_is_created_next_to_existing_settings(home, monkeypatch, present):
+    env_file = home / '.sentry' / '.env'
+    monkeypatch.setitem(Settings.model_config, 'env_file', env_file)
+    if present == 'variable':
+        monkeypatch.setenv('API_KEY', 'k')
+    else:
+        (home / '.sentry' / present).touch()
+
+    assert not config.is_first_start()
+
+
 def test_bot_token_is_optional_when_bot_is_disabled(home):
     assert load('API_KEY=k\n', '{"bot": {"disable": true}}').BOT_TOKEN == ''
 

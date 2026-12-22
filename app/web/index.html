@@ -20,7 +20,10 @@
         <input type="text" name="username" value="sentry" autocomplete="username" hidden />
         <label for="key">API key</label>
         <input id="key" type="password" autocomplete="current-password" required aria-describedby="key-help key-error" />
-        <p id="key-help">This is the <code>API_KEY</code> in Sentry’s <code>.env</code> file.</p>
+        <p id="key-help">
+          This is the <code>API_KEY</code> in Sentry’s <code>.env</code> file. On the PC, you can sign in without it:
+          choose <strong>Open Dashboard</strong> in Sentry’s tray menu.
+        </p>
         <p id="key-error" class="error" role="alert"></p>
         <label class="check"><input id="remember" type="checkbox" /> Stay signed in on this device</label>
         <button class="primary">Sign in</button>
@@ -33,7 +36,11 @@
           <h1 id="host"></h1>
           <p id="system"></p>
         </div>
-        <button id="sign-out" class="quiet">Sign out</button>
+        <nav>
+          <a id="to-settings" href="#settings">Settings</a>
+          <a id="to-dashboard" href="#" hidden>Dashboard</a>
+          <button id="sign-out" class="quiet">Sign out</button>
+        </nav>
       </header>
 
       <section id="guard" aria-label="Lock and power">
@@ -92,7 +99,110 @@
           <a href="/docs">API documentation</a>
         </footer>
       </main>
+
+      <main id="settings-page" hidden>
+        <h2 id="settings-title" tabindex="-1">Settings</h2>
+        <p id="settings-problem" class="error" role="alert"></p>
+        <div id="settings-body" hidden>
+          <section aria-labelledby="connect-title">
+            <h3 id="connect-title">Connect a phone</h3>
+            <p id="cannot-connect">
+              Only this PC can open Sentry now. Choose <strong>Devices on my network</strong> below and save. Then you can
+              connect a phone here.
+            </p>
+            <p id="offline">This PC is not connected to a network, so a phone cannot reach it.</p>
+            <div id="connect">
+              <p class="help">Scan a code with the phone’s camera to sign in. The phone must be on the same network as the PC.</p>
+              <p id="address-row" class="field">
+                <label for="address">Address of the PC</label>
+                <select id="address"></select>
+              </p>
+              <button id="show-code" type="button">Show QR code</button>
+              <p id="connect-result" class="result" role="status"></p>
+              <div id="code" hidden>
+                <svg id="qr" role="img" aria-label="QR code"></svg>
+                <p>
+                  <strong id="code-address"></strong>
+                  <span id="code-end"></span>
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <form id="settings-form" autocomplete="off">
+            <fieldset id="settings-fields">
+              <fieldset>
+                <legend>Who can open Sentry</legend>
+                <label class="check"><input type="radio" name="host" value="127.0.0.1" /> Only this PC</label>
+                <label class="check"><input type="radio" name="host" value="0.0.0.0" /> Devices on my network</label>
+                <label id="other-host" class="check" hidden><input type="radio" name="host" /> <span></span></label>
+                <p id="loses-connection" class="warning" role="alert" hidden>
+                  Your device will lose the connection when you save this.
+                </p>
+                <p class="help">
+                  <span id="not-encrypted">
+                    The connection is not encrypted, so only allow devices on a network that you trust, like the one at home.
+                  </span>
+                  If Windows asks about its firewall, allow private networks.
+                </p>
+                <p class="field">
+                  <label for="port">Port</label>
+                  <input id="port" name="port" type="number" inputmode="numeric" min="1" max="65535" step="1" required />
+                </p>
+                <p id="changes-port" class="help" role="status" hidden>
+                  The address changes with the port, so you will have to connect your other devices again.
+                </p>
+              </fieldset>
+
+              <fieldset>
+                <legend>Telegram bot</legend>
+                <label class="check"><input name="bot" type="checkbox" /> Control this PC with a Telegram bot</label>
+                <p id="bot-state" class="result" role="status"></p>
+                <fieldset id="bot-fields">
+                  <p class="field">
+                    <label for="token">Token</label>
+                    <input id="token" name="token" type="text" autocapitalize="none" spellcheck="false" pattern="\s*[0-9]+:[A-Za-z0-9_\-]+\s*" title="Numbers, a colon and letters, for example 123456:ABC-def" aria-describedby="token-help" />
+                    <span id="token-help" class="help"></span>
+                  </p>
+                  <p class="field">
+                    <label for="users">Telegram user IDs that may use it</label>
+                    <input id="users" name="users" type="text" spellcheck="false" aria-describedby="users-help" />
+                    <span id="users-help" class="help">
+                      The bot tells you your ID when you send it /start. Put a space between two IDs.
+                    </span>
+                  </p>
+                  <label class="check"><input name="notify" type="checkbox" /> Send a message when Sentry starts</label>
+                </fieldset>
+              </fieldset>
+
+              <button class="primary">Save and restart Sentry</button>
+              <p id="settings-result" class="result" role="status"></p>
+            </fieldset>
+          </form>
+
+          <section aria-labelledby="key-title">
+            <h3 id="key-title">API key</h3>
+            <p class="help">
+              Make a new key if you lost a phone that is signed in, or if somebody else may know the key. The new one is
+              saved in Sentry’s <code>.env</code> file.
+            </p>
+            <button id="new-key" type="button">Make a new API key</button>
+            <p id="key-result" class="result" role="status"></p>
+          </section>
+        </div>
+      </main>
     </div>
+
+    <dialog id="new-key-question" aria-labelledby="new-key-title">
+      <form method="dialog">
+        <h2 id="new-key-title">Make a new API key?</h2>
+        <p>All other devices are signed out, and scripts with the old key stop working.</p>
+        <div class="answers">
+          <button value="">Go back</button>
+          <button class="danger" value="yes">Make a new key</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="confirm" aria-labelledby="confirm-title">
       <form method="dialog">

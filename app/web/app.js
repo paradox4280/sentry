@@ -1,11 +1,21 @@
+import {
+  call,
+  dropKey,
+  Failed,
+  forgetKey,
+  KEY,
+  keepKey,
+  key,
+  PATIENCE,
+  RefusedKey,
+} from './api.js';
 import { Chart } from './chart.js';
+import { closeSettings, openSettings, setUpSettings } from './settings.js';
 
 const POLL = 2000; // ms between two looks at the PC
-const PATIENCE = 10000; // ms to wait for an answer
 const DOUBLE_TAP = 700; // ms in which a second tap is not a new decision
 const HISTORY = 5 * 60 * 1000; // ms of CPU and memory to keep
 const ALMOST_FULL = 90; // percent
-const KEY = 'sentry-api-key';
 
 const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat([], { timeStyle: 'short' });
@@ -17,7 +27,6 @@ const POWER = {
   logoff: { ask: 'Log off', state: 'Logging off' },
 };
 
-let key = localStorage.getItem(KEY) ?? sessionStorage.getItem(KEY);
 let points = []; // { time, cpu, memory }
 let status = null; // the last answer
 let seen = 0; // when it came
@@ -38,34 +47,6 @@ const charts = {
   }),
 };
 
-// Talking to Sentry
-
-class RefusedKey extends Error {}
-class Failed extends Error {
-  constructor(message, status) {
-    super(message);
-    this.status = status;
-  }
-}
-
-async function call(path, method = 'GET') {
-  // Headers only carry bytes, so send the UTF-8 bytes of the key.
-  const bytes = String.fromCharCode(...new TextEncoder().encode(key));
-  const response = await fetch(path, {
-    method,
-    headers: { 'X-API-Key': bytes },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(method === 'GET' ? PATIENCE : 2 * PATIENCE),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (response.status === 401) throw new RefusedKey();
-  if (!response.ok) {
-    const message = body.err || `Sentry answered with error ${response.status}.`;
-    throw new Failed(message, response.status);
-  }
-  return body;
-}
-
 async function refresh() {
   clearTimeout(timer);
   if (!key) return; // signed out in the meantime
@@ -78,7 +59,7 @@ async function refresh() {
     show(answer);
   } catch (error) {
     if (mine !== request) return;
-    if (error instanceof RefusedKey) return signOut('Sentry no longer accepts this key.');
+    if (error instanceof RefusedKey) return refuse();
     failures += 1;
     // One quick failure can be a hiccup.
     if (failures > 1 || Date.now() - seen > PATIENCE) showAway();
@@ -122,7 +103,7 @@ function show(answer) {
   $('dashboard').hidden = false;
   $('activity').classList.remove('is-stale');
 
-  document.title = `${answer.hostname} - Sentry`;
+  document.title = `${inSettings() ? 'Settings - ' : ''}${answer.hostname} - Sentry`;
   $('host').textContent = answer.hostname;
   $('system').textContent = `${answer.os}, on for ${duration(answer.uptime_seconds)}`;
   $('version').textContent = `Sentry ${answer.version}`;
@@ -299,11 +280,11 @@ async function act(path, button) {
   notice('');
   button.disabled = true;
   try {
-    await call(path, 'POST');
+    await call(path, { method: 'POST' });
     if (path === '/api/cancel') elsewhere = false;
     return true;
   } catch (error) {
-    if (error instanceof RefusedKey) signOut('Sentry no longer accepts this key.');
+    if (error instanceof RefusedKey) refuse();
     else if (error.status === 409) elsewhere = true;
     else if (error instanceof Failed) notice(error.message);
     else notice('Sentry did not answer, so it is not certain that this worked.');
@@ -363,7 +344,64 @@ function askPower(action, button) {
   asked = performance.now();
 }
 
+// The dashboard and the settings share the page, and the part after # chooses.
+
+function inSettings() {
+  return location.hash === '#settings';
+}
+
+function showPage() {
+  $('dashboard').classList.toggle('in-settings', inSettings());
+  $('activity').hidden = inSettings();
+  $('settings-page').hidden = !inSettings();
+  $('to-dashboard').hidden = !inSettings();
+  $('to-settings').hidden = inSettings();
+  if (inSettings()) openSettings();
+  else closeSettings();
+}
+
+async function changePage() {
+  await useCode();
+  if (!key) return;
+  start();
+  scrollTo(0, 0);
+  // The link that was clicked is gone.
+  if (inSettings()) $('settings-title').focus({ preventScroll: true });
+  else $('to-settings').focus({ preventScroll: true });
+}
+
 // Signing in and out
+
+/** Show Sentry, now that there is a key. */
+function start(answer) {
+  $('sign-in').hidden = true;
+  failures = 0;
+  showPage();
+  if (!answer) return refresh();
+  show(answer);
+  timer = setTimeout(refresh, POLL);
+}
+
+/** Sign in with the code from a link, if there is one. */
+async function useCode() {
+  const link = new URLSearchParams(location.hash.slice(1));
+  const code = link.get('code');
+  if (!code) return;
+  // It works once, so it is of no use in the history.
+  const page = link.get('page') === 'settings' ? '#settings' : location.pathname;
+  history.replaceState(null, '', page);
+  try {
+    const answer = await call('/api/sign-in', { method: 'POST', body: { code }, using: '' });
+    keepKey(answer.key, !link.has('session'));
+  } catch (error) {
+    if (key) return; // signed in already
+    showSignIn(
+      error instanceof RefusedKey
+        ? 'This code has expired or was already used. Show a new one on the PC.'
+        : 'Sentry did not answer. Try the code again.',
+    );
+  }
+}
 
 function showSignIn(error = '') {
   $('dashboard').hidden = true;
@@ -372,20 +410,25 @@ function showSignIn(error = '') {
   $('key').focus();
 }
 
+/** @param {string} reason why, if it was not the user who signed out */
 function signOut(reason = '') {
   clearTimeout(timer);
   request += 1;
-  key = null;
+  if (reason) dropKey();
+  else forgetKey();
   status = null;
   due = null;
   elsewhere = false;
   points = [];
-  localStorage.removeItem(KEY);
-  sessionStorage.removeItem(KEY);
+  closeSettings();
   $('confirm').close('');
   notice('');
   document.title = 'Sentry';
   showSignIn(reason);
+}
+
+function refuse() {
+  signOut('Sentry no longer accepts this key.');
 }
 
 async function signIn(event) {
@@ -393,17 +436,13 @@ async function signIn(event) {
   const button = event.target.querySelector('button');
   button.disabled = true;
   $('key-error').textContent = '';
-  key = $('key').value.trim();
+  const typed = $('key').value.trim();
   try {
-    const answer = await call('/api/status');
-    ($('remember').checked ? localStorage : sessionStorage).setItem(KEY, key);
+    const answer = await call('/api/status', { using: typed });
+    keepKey(typed, $('remember').checked);
     $('key').value = '';
-    $('sign-in').hidden = true;
-    failures = 0;
-    show(answer);
-    timer = setTimeout(refresh, POLL);
+    start(answer);
   } catch (error) {
-    key = null;
     $('key-error').textContent =
       error instanceof RefusedKey
         ? 'That is not the right key.'
@@ -439,10 +478,20 @@ document.addEventListener('visibilitychange', () => {
   if (key && !document.hidden) refresh();
 });
 window.addEventListener('storage', (event) => {
-  // Signed out in another tab.
-  if (key && event.key === KEY && event.newValue === null) signOut();
+  if (event.key !== KEY) return;
+  if (event.newValue) {
+    // Another tab has signed in or made a new key.
+    const wasSignedIn = key !== null;
+    keepKey(event.newValue, true);
+    if (!wasSignedIn) start();
+  } else if (key) {
+    signOut();
+  }
 });
+window.addEventListener('hashchange', changePage);
 setInterval(tick, 1000);
 
-if (key) refresh();
-else showSignIn();
+setUpSettings(refuse);
+await useCode();
+if (key) start();
+else if ($('sign-in').hidden) showSignIn();

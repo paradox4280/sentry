@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 import telegram.ext._applicationbuilder
 from telegram.error import NetworkError
-from telegram.ext import Application, filters
+from telegram.ext import Application
 from telegram.request import BaseRequest
 
 from app.bot import bot as bot_module
@@ -119,7 +119,6 @@ def fake(monkeypatch):
     monkeypatch.setattr(
         telegram.ext._applicationbuilder, 'HTTPXRequest', lambda **_: request
     )
-    monkeypatch.setattr(bot_module, 'AUTH_FILTER', filters.User(user_id=[OWNER]))
     monkeypatch.setattr(settings, 'BOT_TOKEN', TOKEN)
     monkeypatch.setattr(settings.bot, 'allowed_users', [OWNER])
     monkeypatch.setattr(settings.bot, 'notify_on_start', False)
@@ -157,7 +156,7 @@ def test_stranger_learns_only_their_id(fake, commands):
 
     for text in fake.texts():
         assert str(STRANGER) in text
-        assert 'allowed_users' in text
+        assert '<b>Settings</b>' in text
         assert '/shutdown' not in text
     assert commands == []
 
@@ -358,6 +357,22 @@ def test_run_bot_polls_announces_and_cleans_up(fake, monkeypatch):
     assert sent == [222, OWNER]
     assert 'is online on' in fake.texts()[0]
     assert fake.closed
+    assert bot_module.status.state == 'online'
+    assert bot_module.status.name
+
+
+def test_a_removed_user_loses_access_with_the_next_start_of_the_bot(
+    fake, commands, monkeypatch
+):
+    process(fake, command(OWNER, '/lock'))
+    assert len(commands) == 1
+
+    monkeypatch.setattr(settings.bot, 'allowed_users', [STRANGER])
+    process(fake, command(OWNER, '/lock'))
+    assert len(commands) == 1
+
+    process(fake, command(STRANGER, '/lock'))
+    assert len(commands) == 2
 
 
 def test_run_bot_retries_with_backoff(fake, monkeypatch):
@@ -396,6 +411,7 @@ def test_rejected_token_is_not_logged(fake, caplog):
 
     assert 'rejected' in caplog.text
     assert TOKEN not in caplog.text
+    assert bot_module.status == bot_module.Status('refused')
     assert fake.closed
 
 
@@ -408,4 +424,5 @@ def test_unexpected_error_is_logged(fake, monkeypatch, caplog):
     asyncio.run(asyncio.wait_for(bot_module.run_bot(), timeout=2))
 
     assert 'broken' in caplog.text
+    assert bot_module.status.state == 'failed'
     assert fake.closed

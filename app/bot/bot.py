@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import socket
+from dataclasses import dataclass
 
 from telegram import Bot, Update
 from telegram.error import InvalidToken, NetworkError, RetryAfter, TelegramError
@@ -28,13 +29,21 @@ from app.bot.handlers.system import (
 )
 from app.core.config import settings
 from app.core.version import __version__
+from app.schemas.settings import BotState
 
 RETRY_FIRST = 5
 RETRY_MAX = 300
 
-AUTH_FILTER = filters.User(user_id=settings.bot.allowed_users)
-
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class Status:
+    state: BotState = 'connecting'
+    name: str = ''
+
+
+status = Status()
 
 
 def create_bot() -> Application:
@@ -43,6 +52,7 @@ def create_bot() -> Application:
 
     # Without this an edited message would run its command again.
     new = filters.UpdateType.MESSAGE
+    allowed = filters.User(user_id=settings.bot.allowed_users)
 
     app.add_handler(CommandHandler(['start', 'help'], help_handler, filters=new))
     for name, handler in (
@@ -53,9 +63,9 @@ def create_bot() -> Application:
         ('shutdown', shutdown_handler),
         ('logoff', log_off_handler),
     ):
-        app.add_handler(CommandHandler(name, handler, filters=new & AUTH_FILTER))
+        app.add_handler(CommandHandler(name, handler, filters=new & allowed))
     app.add_handler(
-        MessageHandler(new & filters.COMMAND & ~AUTH_FILTER, unauthorised_handler)
+        MessageHandler(new & filters.COMMAND & ~allowed, unauthorised_handler)
     )
     app.add_handler(CallbackQueryHandler(confirm_handler))
     app.add_error_handler(error_handler)
@@ -123,6 +133,7 @@ async def _poll(app: Application) -> None:
             bootstrap_retries=-1,
             allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY],
         )
+        status.state, status.name = 'online', app.bot.username
         await _announce(app.bot)
         await asyncio.Event().wait()
     finally:
@@ -130,10 +141,13 @@ async def _poll(app: Application) -> None:
 
 
 async def run_bot() -> None:
+    status.state, status.name = 'connecting', ''
     try:
         await _poll(create_bot())
     except InvalidToken:
+        status.state = 'refused'
         # PTB puts the token in this exception's message, so do not log it.
         logger.error('Telegram rejected BOT_TOKEN, so the bot is off')
     except Exception:
+        status.state = 'failed'
         logger.exception('The Telegram bot stopped unexpectedly')
