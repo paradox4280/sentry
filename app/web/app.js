@@ -7,7 +7,9 @@ import {
   keepKey,
   key,
   PATIENCE,
+  isRemembered,
   RefusedKey,
+  signInDevice,
 } from './api.js';
 import { Chart } from './chart.js';
 import { closeSettings, openSettings, setUpSettings } from './settings.js';
@@ -61,8 +63,9 @@ async function refresh() {
     if (mine !== request) return;
     if (error instanceof RefusedKey) return refuse();
     failures += 1;
+    if (error.status === 429) showAway(error.message);
     // One quick failure can be a hiccup.
-    if (failures > 1 || Date.now() - seen > PATIENCE) showAway();
+    else if (failures > 1 || Date.now() - seen > PATIENCE) showAway();
   }
   if (!document.hidden) timer = setTimeout(refresh, POLL);
 }
@@ -246,7 +249,8 @@ function showOld() {
   $('state').textContent = `Last seen at ${time.format(seen)}`;
 }
 
-function showAway() {
+/** @param {string} reason why there is no answer, if Sentry said it */
+function showAway(reason = '') {
   $('activity').classList.add('is-stale');
   const action = status?.scheduled?.action;
   let title = `No answer from ${status?.hostname ?? 'this PC'}`;
@@ -257,6 +261,7 @@ function showAway() {
   } else if (action) {
     detail += `A ${action} was set for ${time.format(due)}. `;
   }
+  if (reason) [title, detail] = ['Sentry is not letting you in', `${reason} `];
   setGuard({ title, detail: `${detail}This page keeps trying.`, locked: true, away: true });
   $('dashboard').hidden = false;
 }
@@ -391,7 +396,8 @@ async function useCode() {
   const page = link.get('page') === 'settings' ? '#settings' : location.pathname;
   history.replaceState(null, '', page);
   try {
-    const answer = await call('/api/sign-in', { method: 'POST', body: { code }, using: '' });
+    // With its key, a device that is signed in already does not count as another one.
+    const answer = await call('/api/sign-in', { method: 'POST', body: { code } });
     keepKey(answer.key, !link.has('session'));
   } catch (error) {
     if (key) return; // signed in already
@@ -428,7 +434,7 @@ function signOut(reason = '') {
 }
 
 function refuse() {
-  signOut('Sentry no longer accepts this key.');
+  signOut('This device was signed out.');
 }
 
 async function signIn(event) {
@@ -439,21 +445,28 @@ async function signIn(event) {
   const typed = $('key').value.trim();
   try {
     const answer = await call('/api/status', { using: typed });
-    keepKey(typed, $('remember').checked);
+    if ($('remember').checked) await signInDevice(typed);
+    else keepKey(typed, false);
     $('key').value = '';
     start(answer);
   } catch (error) {
     $('key-error').textContent =
       error instanceof RefusedKey
         ? 'That is not the right key.'
-        : 'Sentry did not answer. Check that it is still running.';
+        : error instanceof Failed
+          ? error.message
+          : 'Sentry did not answer. Check that it is still running.';
   } finally {
     button.disabled = false;
   }
 }
 
 $('sign-in').querySelector('form').addEventListener('submit', signIn);
-$('sign-out').addEventListener('click', () => signOut());
+$('sign-out').addEventListener('click', () => {
+  // Without an answer, the device stays in the list in the settings.
+  call('/api/sign-out', { method: 'POST' }).catch(() => {});
+  signOut();
+});
 $('history').addEventListener('toggle', showTable);
 $('cancel').addEventListener('click', (event) => act('/api/cancel', event.target));
 $('lock').addEventListener('click', async (event) => {
@@ -493,5 +506,7 @@ setInterval(tick, 1000);
 
 setUpSettings(refuse);
 await useCode();
+// Older versions of Sentry kept the API key here.
+if (key && isRemembered()) signInDevice(key).catch(() => {});
 if (key) start();
 else if ($('sign-in').hidden) showSignIn();

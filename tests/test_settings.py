@@ -307,12 +307,14 @@ def test_code_signs_in_once(folder, caplog):
     first = browser.post('/api/sign-in', json={'code': code})
     second = browser.post('/api/sign-in', json={'code': code})
 
-    assert first.json() == {'key': KEY}
+    key = first.json()['key']
+    assert browser.get('/api/settings', headers={'X-API-Key': key}).status_code == 200
     assert second.status_code == 401
     assert browser.post('/api/sign-in', json={'code': ''}).status_code == 401
     assert 'Signed in testclient' in caplog.text
-    assert code not in caplog.text
-    assert KEY not in caplog.text
+    for secret in (code, key, KEY):
+        assert secret not in caplog.text
+    assert KEY not in first.text
 
 
 def test_code_expires(monkeypatch):
@@ -355,7 +357,8 @@ def test_qr_code_holds_a_link_that_signs_in(client, monkeypatch):
     assert [len(row) for row in rows] == [len(rows)] * len(rows)
     assert set(''.join(rows)) == {'0', '1'}
     assert rows[0].startswith('11111110')
-    assert client.post('/api/sign-in', json={'code': code}).json() == {'key': KEY}
+    key = client.post('/api/sign-in', json={'code': code}).json()['key']
+    assert client.get('/api/settings', headers={'X-API-Key': key}).status_code == 200
 
 
 def test_no_qr_code_when_only_this_pc_can_connect(client):
