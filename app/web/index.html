@@ -129,6 +129,13 @@
             </div>
           </section>
 
+          <section id="devices-section" aria-labelledby="devices-title">
+            <h3 id="devices-title" tabindex="-1">Signed-in devices</h3>
+            <p class="help">Sign out a device that you lost or no longer use. The others stay signed in.</p>
+            <ul id="devices" hidden></ul>
+            <p id="devices-result" class="result" role="status"></p>
+          </section>
+
           <form id="settings-form" autocomplete="off">
             <fieldset id="settings-fields">
               <fieldset>
@@ -183,8 +190,8 @@
           <section aria-labelledby="key-title">
             <h3 id="key-title">API key</h3>
             <p class="help">
-              Make a new key if you lost a phone that is signed in, or if somebody else may know the key. The new one is
-              saved in Sentry’s <code>.env</code> file.
+              Scripts use this key, and you can sign in with it. Make a new one if somebody else may know it. The new key
+              is saved in Sentry’s <code>.env</code> file.
             </p>
             <button id="new-key" type="button">Make a new API key</button>
             <p id="key-result" class="result" role="status"></p>

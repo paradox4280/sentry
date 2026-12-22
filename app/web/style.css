@@ -607,7 +607,8 @@ footer {
   font-size: 1.75rem;
 }
 
-#settings-title:focus {
+#settings-title:focus,
+#devices-title:focus {
   outline: none;
 }
 
@@ -673,6 +674,24 @@ footer {
 
 .result {
   font-weight: 600;
+}
+
+#devices {
+  display: grid;
+  width: 100%;
+  list-style: none;
+}
+
+#devices li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding-block: 0.6rem;
+  border-top: 1px solid var(--rule);
+}
+
+#devices button {
+  grid-area: 1 / 2 / 3 / 3;
 }
 
 #code {

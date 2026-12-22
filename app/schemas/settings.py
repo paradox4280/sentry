@@ -14,12 +14,21 @@ class BotSettings(BaseModel):
     name: str
 
 
+class DeviceView(BaseModel):
+    id: str
+    name: str
+    created: float = Field(description='Seconds since 1970')
+    last_seen: float = Field(description='Seconds since 1970, up to an hour old')
+    is_this: bool = Field(description='Whether this device asks')
+
+
 class SettingsView(BaseModel):
     host: str
     port: int
     https: bool
     bot: BotSettings
     addresses: list[str] = Field(description='Where other devices can reach this PC')
+    devices: list[DeviceView] = Field(description='Devices that stay signed in')
     restarting: bool = Field(description='Whether saved settings are yet to be used')
     problem: str | None = Field(description='Why the last change was undone')
 
@@ -46,8 +55,15 @@ class SignInCode(BaseModel):
     code: str
 
 
-class ApiKey(BaseModel):
+class Key(BaseModel):
     key: str
+
+
+class NewApiKey(BaseModel):
+    key: str | None = Field(
+        description='Only for a caller that used the old API key. A signed-in device '
+        'keeps its own key, and must not know this one after it is signed out'
+    )
 
 
 class Connection(BaseModel):

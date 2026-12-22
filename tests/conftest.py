@@ -14,6 +14,7 @@ os.environ['BOT_TOKEN'] = '123:test-token'
 def own_settings(tmp_path, monkeypatch):
     # No test may touch the settings of the person who runs it.
     from app.core.config import Settings, settings
+    from app.services import devices, lockout
     from app.services import settings as service
 
     home = tmp_path / 'home'
@@ -23,6 +24,8 @@ def own_settings(tmp_path, monkeypatch):
         monkeypatch.setattr(settings, name, copy.deepcopy(getattr(settings, name)))
     for name in ('problem', 'restart', '_next', '_before'):
         monkeypatch.setattr(service, name, None)
+    monkeypatch.setattr(devices, '_devices', None)
+    monkeypatch.setattr(lockout, '_clients', {})
 
 
 @pytest.fixture(autouse=True)
