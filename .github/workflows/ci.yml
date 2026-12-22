@@ -35,3 +35,9 @@ jobs:
         run: |
           version=$(uv run --locked python -m app.core.version | tr -d '\r')
           uv run --locked python scripts/smoke_test.py "dist/Sentry-$version.exe" --version "$version"
+      # Lets a pull request be tried out without building it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Sentry
+          path: dist/*.exe
+          retention-days: 14
