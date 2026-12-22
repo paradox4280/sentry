@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from app.api.routes.system import _AUTH_RESPONSES
 from app.bot import bot
 from app.core.config import settings
-from app.core.security import Caller, authenticate, client_address
+from app.core.security import Caller, authenticate, client_address, is_on_this_pc
 from app.schemas.settings import (
     BotSettings,
     Connection,
@@ -82,11 +82,13 @@ async def sign_out(caller: Caller) -> None:
 
 
 @router.get('/settings', summary='Settings')
-async def show(caller: Caller) -> SettingsView:
+async def show(request: Request, caller: Caller) -> SettingsView:
     return SettingsView(
         host=settings.server.host,
         port=settings.server.port,
         https=settings.server.ssl_certfile is not None,
+        screenshots=settings.server.screenshots,
+        is_on_this_pc=is_on_this_pc(request),
         bot=BotSettings(
             enabled=not settings.bot.disable,
             has_token=bool(settings.BOT_TOKEN),
@@ -106,7 +108,11 @@ async def show(caller: Caller) -> SettingsView:
 
 
 @router.put('/settings', summary='Change the settings, which restarts Sentry')
-async def save(change: SettingsChange, caller: Caller) -> Saved:
+async def save(request: Request, change: SettingsChange, caller: Caller) -> Saved:
+    # Whoever got hold of a phone must not get to see the screen with it.
+    is_new = change.screenshots and not settings.server.screenshots
+    if is_new and not is_on_this_pc(request):
+        raise HTTPException(403, 'Screenshots can only be allowed on the PC itself.')
     code = sign_in.create_code(caller and caller.id, is_api_key=caller is None)
     return Saved(restarting=service.save(change), code=code)
 

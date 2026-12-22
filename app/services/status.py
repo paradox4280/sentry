@@ -6,8 +6,10 @@ import time
 
 import psutil
 
+from app.core.config import settings
 from app.core.version import __version__
 from app.schemas.system import Battery, Disk, SystemStatus, Usage
+from app.services.sound import get_volume
 from app.services.system import SystemControl
 
 
@@ -53,6 +55,8 @@ def _collect(locked: bool | None) -> SystemStatus:
         battery=_battery(),
         locked=locked,
         scheduled=SystemControl.scheduled(),
+        volume=get_volume(),
+        screenshots=settings.server.screenshots,
     )
 
 

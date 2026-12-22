@@ -13,8 +13,9 @@ HEADERS = {
     'Cache-Control': 'no-cache',
     # frame-ancestors keeps other sites from putting the power buttons in a frame.
     'Content-Security-Policy': (
-        "default-src 'self'; base-uri 'none'; form-action 'none'; "
-        "frame-ancestors 'none'"
+        # A screenshot is a blob, because an address alone cannot send the key.
+        "default-src 'self'; img-src 'self' blob:; base-uri 'none'; "
+        "form-action 'none'; frame-ancestors 'none'"
     ),
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',

@@ -40,6 +40,7 @@ class ServerConfig(BaseModel):
     port: int = 8443
     ssl_certfile: Path | None = None
     ssl_keyfile: Path | None = None
+    screenshots: bool = False
 
     @field_validator('ssl_certfile', 'ssl_keyfile', mode='before')
     @classmethod

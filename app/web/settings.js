@@ -1,6 +1,7 @@
 // The settings page: connecting a phone, the network, the Telegram bot and the API key.
 
-import { call, changeKey, Failed, forgetKey, isRemembered, key, RefusedKey } from './api.js';
+import { call, changeKey, forgetKey, isRemembered, key, RefusedKey } from './api.js';
+import { $, ask, explain, keepFocus, say } from './page.js';
 
 const LOOK = 3000; // ms between two looks at the settings
 const RESTART = 20000; // ms that a restart may take
@@ -10,16 +11,16 @@ const QUIET_ZONE = 4; // modules of white that a QR code needs around it
 const ONLY_THIS_PC = '127.0.0.1';
 const NETWORK = '0.0.0.0';
 
-const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat([], { timeStyle: 'short' });
 const day = new Intl.DateTimeFormat([], { dateStyle: 'medium' });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const form = $('settings-form');
-const { host, port, bot, token, users, notify } = form.elements;
+const { host, port, screenshots, bot, token, users, notify } = form.elements;
 const fields = [
   [host, 'value'],
   [port, 'value'],
+  [screenshots, 'checked'],
   [bot, 'checked'],
   [users, 'value'],
   [notify, 'checked'],
@@ -29,12 +30,6 @@ let view = null; // the last answer, which the fields follow until they are edit
 let timer = 0;
 let request = 0; // counts requests, so that a late answer is not used
 let expiry = 0;
-let onRefused = () => {};
-
-/** @param {() => void} callback what to do when Sentry refuses the key */
-export function setUpSettings(callback) {
-  onRefused = callback;
-}
 
 export function openSettings() {
   view = null;
@@ -55,17 +50,6 @@ export function closeSettings() {
   $('settings-body').hidden = true;
 }
 
-/** Only write changes, or a screen reader would repeat them. */
-function say(id, text) {
-  if ($(id).textContent !== text) $(id).textContent = text;
-}
-
-function explain(id, error) {
-  if (error instanceof RefusedKey) onRefused();
-  else if (error instanceof Failed) say(id, error.message);
-  else say(id, 'Sentry did not answer. Check that it is still running.');
-}
-
 async function look() {
   clearTimeout(timer);
   const mine = ++request;
@@ -76,7 +60,7 @@ async function look() {
     else showAll(answer);
   } catch (error) {
     if (mine !== request) return;
-    if (error instanceof RefusedKey) return onRefused();
+    if (error instanceof RefusedKey) return explain('settings-problem', error);
     const reason = error.status === 429 ? error.message : 'Sentry did not answer.';
     if (!view) say('settings-problem', `${reason} This page keeps trying.`);
   }
@@ -109,6 +93,9 @@ function show(answer) {
       : 'Send /newbot to @BotFather in Telegram to get one.',
   );
   $('not-encrypted').hidden = answer.https;
+  $('pictures-not-encrypted').hidden = answer.https;
+  screenshots.disabled = !answer.screenshots && !answer.is_on_this_pc;
+  $('screenshots-elsewhere').hidden = !screenshots.disabled;
   say('settings-problem', answer.problem ?? '');
   showAddresses(answer);
   showDevices(answer.devices, known);
@@ -117,8 +104,15 @@ function show(answer) {
 }
 
 /** What the fields show for these settings, in the same order. */
-function fieldValues({ host, port, bot }) {
-  return [host, String(port), bot.enabled, bot.allowed_users.join(' '), bot.notify_on_start];
+function fieldValues({ host, port, screenshots, bot }) {
+  return [
+    host,
+    String(port),
+    screenshots,
+    bot.enabled,
+    bot.allowed_users.join(' '),
+    bot.notify_on_start,
+  ];
 }
 
 /** Show an answer in all fields, also in those that were edited. */
@@ -235,8 +229,11 @@ function showChoices() {
 
 /** Does the change to this host cut off the device that shows the page? */
 function losesConnection(newHost) {
-  const isOnThisPC = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
-  return newHost === ONLY_THIS_PC && view.host !== ONLY_THIS_PC && !isOnThisPC;
+  return newHost === ONLY_THIS_PC && view.host !== ONLY_THIS_PC && !isOnThisPC();
+}
+
+function isOnThisPC() {
+  return ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 }
 
 // Connecting a phone
@@ -296,6 +293,7 @@ function changes() {
   const change = {
     host: host.value,
     port: Number(port.value),
+    screenshots: screenshots.checked,
     bot_enabled: bot.checked,
     allowed_users: view.bot.allowed_users,
     notify_on_start: view.bot.notify_on_start,
@@ -393,11 +391,6 @@ function moveTo(newPort, code, toSettings) {
   location.replace(`${location.protocol}//${location.hostname}:${newPort}/#${link}`);
 }
 
-/** Disabling a button takes the focus from it. */
-function keepFocus(button) {
-  if (document.activeElement === document.body) button.focus({ preventScroll: true });
-}
-
 // A new API key
 
 async function makeKey() {
@@ -424,12 +417,8 @@ $('show-code').addEventListener('click', showCode);
 $('address').addEventListener('change', () => {
   if (!$('code').hidden) showCode();
 });
-$('new-key').addEventListener('click', () => {
-  $('new-key-question').returnValue = '';
-  $('new-key-question').showModal();
-});
-$('new-key-question').addEventListener('close', (event) => {
-  if (event.target.returnValue === 'yes') makeKey();
+$('new-key').addEventListener('click', async () => {
+  if (await ask($('new-key-question'))) makeKey();
 });
 document.addEventListener('visibilitychange', () => {
   const isOpen = key && !$('settings-page').hidden && !$('settings-fields').disabled;

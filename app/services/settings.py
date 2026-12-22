@@ -135,6 +135,8 @@ def save(change: SettingsChange) -> bool:
             'notify_on_start': change.notify_on_start,
         },
     }
+    if change.screenshots not in (None, settings.server.screenshots):
+        wanted['server']['screenshots'] = change.screenshots
 
     def write() -> None:
         if change.bot_token:
