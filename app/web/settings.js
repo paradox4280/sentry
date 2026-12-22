@@ -3,6 +3,7 @@
 import { call, changeKey, forgetKey, isRemembered, key, RefusedKey } from './api.js';
 import { $, ask, explain, keepFocus, say } from './page.js';
 import { closeSchedules, setUpSchedules, showSchedules } from './schedules.js';
+import { closeUpdates, openUpdates, setUpUpdates } from './updates.js';
 
 const LOOK = 3000; // ms between two looks at the settings
 const RESTART = 20000; // ms that a restart may take
@@ -37,6 +38,7 @@ let expiry = 0;
 export function openSettings() {
   view = null;
   look();
+  openUpdates();
 }
 
 export function closeSettings() {
@@ -46,6 +48,7 @@ export function closeSettings() {
   hideCode();
   $('new-key-question').close('');
   closeSchedules();
+  closeUpdates();
   for (const id of ['settings-problem', 'connect-result', 'devices-result', 'key-result']) {
     say(id, '');
   }
@@ -125,6 +128,13 @@ function fieldValues({ host, port, screenshots, bot }) {
     bot.notify_on_start,
     ...alerts.map((box) => bot.alerts.includes(box.value)),
   ];
+}
+
+function isEdited() {
+  if (!view) return false;
+  const values = fieldValues(view);
+  const isChanged = fields.some(([field, property], index) => field[property] !== values[index]);
+  return isChanged || token.value !== '' || document.querySelector('dialog[open]') !== null;
 }
 
 /** Show an answer in all fields, also in those that were edited. */
@@ -422,6 +432,7 @@ async function makeKey() {
 }
 
 setUpSchedules(lookAgain);
+setUpUpdates(isEdited);
 form.addEventListener('submit', save);
 form.addEventListener('input', () => {
   showChoices();

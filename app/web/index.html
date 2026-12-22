@@ -266,6 +266,18 @@
             <button id="new-key" type="button">Make a new API key</button>
             <p id="key-result" class="result" role="status"></p>
           </section>
+
+          <section aria-labelledby="update-title">
+            <h3 id="update-title" tabindex="-1">Updates</h3>
+            <p>
+              <span id="update-text" role="status"></span>
+              <a id="update-link" href="https://github.com/paradox4280/sentry/releases/latest" target="_blank" rel="noreferrer" hidden>See what is new</a>
+            </p>
+            <p id="update-help" class="help"></p>
+            <button id="install" type="button" hidden></button>
+            <progress id="update-progress" max="100" aria-label="Download" hidden></progress>
+            <p id="update-result" class="result" role="status"></p>
+          </section>
         </div>
       </main>
     </div>

@@ -71,9 +71,24 @@ def check_for_updates(icon: Icon) -> None:
 
     if latest is None:
         icon.notify('Sentry is up to date', 'Sentry')
+    elif updates.can_install():
+        icon.update_menu()
+        icon.notify(
+            f'Sentry {latest} is available. To install it, right-click this icon.',
+            'Sentry',
+        )
     else:
         icon.notify(f'Sentry {latest} is available', 'Sentry')
         webbrowser.open(updates.RELEASES_PAGE)
+
+
+def install_update(icon: Icon) -> None:
+    try:
+        updates.start()
+    except updates.UpdateError as error:
+        icon.notify(str(error), 'Sentry')
+    else:
+        icon.notify('Sentry downloads the new version and then restarts.', 'Sentry')
 
 
 def start_tray(on_exit: Callable[[], None], loop: asyncio.AbstractEventLoop) -> Icon:
@@ -84,9 +99,22 @@ def start_tray(on_exit: Callable[[], None], loop: asyncio.AbstractEventLoop) -> 
     def cancel(icon: Icon) -> None:
         asyncio.run_coroutine_threadsafe(cancel_planned(icon), loop)
 
-    def check_in_background(icon: Icon) -> None:
-        # A slow request must not freeze the menu.
-        threading.Thread(target=check_for_updates, args=(icon,), daemon=True).start()
+    offered = None
+
+    def describe_update(item: MenuItem) -> str:
+        # The menu keeps this text until its next change, and a click does what it says.
+        nonlocal offered
+        offered = updates.known_update() if updates.can_install() else None
+        return f'Install Sentry {offered}' if offered else 'Check for Updates'
+
+    def update(icon: Icon) -> None:
+        if offered:
+            loop.call_soon_threadsafe(install_update, icon)
+        else:
+            # A slow request must not freeze the menu.
+            threading.Thread(
+                target=check_for_updates, args=(icon,), daemon=True
+            ).start()
 
     menu = Menu(
         MenuItem(f'Sentry {__version__}', None, enabled=False),
@@ -106,7 +134,7 @@ def start_tray(on_exit: Callable[[], None], loop: asyncio.AbstractEventLoop) -> 
             checked=lambda _: autostart.is_enabled(),
             visible=getattr(sys, 'frozen', False),
         ),
-        MenuItem('Check for Updates', check_in_background),
+        MenuItem(describe_update, update),
         Menu.SEPARATOR,
         MenuItem('Exit', exit_app),
     )

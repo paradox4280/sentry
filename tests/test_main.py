@@ -11,11 +11,17 @@ import uvicorn
 from app import main as main_module
 from app.core.config import Settings, settings
 from app.services import settings as settings_service
-from app.services import sign_in
+from app.services import sign_in, updates
 
 
 class FakeIcon:
     stopped = False
+
+    def notify(self, text, title):
+        pass
+
+    def update_menu(self):
+        pass
 
     def stop(self):
         self.stopped = True
@@ -236,6 +242,168 @@ def test_an_address_that_does_not_work_is_undone(app_env, files, monkeypatch):
     assert view['host'] == '127.0.0.1'
     assert view['problem']
     assert (files / 'config.json').read_bytes() == before
+
+
+@pytest.mark.parametrize('works', [True, False])
+def test_an_update_takes_over_or_sentry_goes_on(app_env, monkeypatch, works):
+    seen = []
+    watching = []
+
+    async def watch(icon):
+        watching.append('started')
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            watching.append('stopped')
+
+    async def hand_over(is_exiting):
+        assert not is_exiting()
+        monkeypatch.setattr(updates, '_ready', None)
+        with socket.socket() as sock:  # the port is free
+            sock.bind(('127.0.0.1', settings.server.port))
+        seen.append((list(app_env['bot']), list(watching)))
+        return works
+
+    async def update():
+        task = asyncio.create_task(main_module.main())
+        while app_env['bot'] != ['started'] or not updates.stop_server:
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.3)
+        monkeypatch.setattr(updates, '_ready', ('new.exe', '9.9.9'))
+        updates.stop_server()
+        if not works:
+            url = f'http://127.0.0.1:{settings.server.port}/api/health'
+            async with httpx.AsyncClient(trust_env=False) as client:
+                while not seen or (await try_to_get(client, url)) is None:
+                    await asyncio.sleep(0.02)
+            assert app_env['bot'][-1] == watching[-1] == 'started'
+            app_env['exit']()
+        await task
+
+    async def try_to_get(client, url):
+        try:
+            return await client.get(url)
+        except httpx.TransportError:
+            return None
+
+    monkeypatch.setattr(main_module.watch, 'run', watch)
+    monkeypatch.setattr(updates, 'hand_over', hand_over)
+    asyncio.run(asyncio.wait_for(update(), timeout=15))
+
+    # Nothing goes on while the new version starts.
+    assert seen == [(['started', 'cleaned up'], ['started', 'stopped'])]
+    assert app_env['bot'] == ['started', 'cleaned up'] * (1 if works else 2)
+    assert app_env['icon'].stopped
+
+
+def test_exit_while_a_slow_bot_stops_for_an_update(app_env, monkeypatch):
+    async def run_bot():
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            app_env['exit']()
+            await asyncio.sleep(0.1)
+
+    async def hand_over(is_exiting):
+        pytest.fail('the new version was started after Exit')
+
+    async def update():
+        task = asyncio.create_task(main_module.main())
+        await asyncio.sleep(0.5)
+        monkeypatch.setattr(updates, '_ready', '9.9.9')
+        updates.stop_server()
+        await task
+
+    monkeypatch.setattr(main_module, 'run_bot', run_bot)
+    monkeypatch.setattr(updates, 'hand_over', hand_over)
+    monkeypatch.setattr(sys, 'executable', str(settings_service.env_file()))
+    asyncio.run(asyncio.wait_for(update(), timeout=15))
+
+
+def test_a_port_that_is_taken_after_a_failed_update(app_env, files, monkeypatch):
+    """Sentry waits for the port. It must not go back to settings from long ago."""
+    port = settings.server.port
+    taken = socket.socket()
+    tries = []
+
+    async def hand_over(is_exiting):
+        monkeypatch.setattr(updates, '_ready', None)
+        taken.bind(('127.0.0.1', port))
+        taken.listen()
+        return False
+
+    async def update():
+        change = {'host': '127.0.0.1', 'port': port, 'bot_enabled': True}
+        change |= {'allowed_users': [7], 'notify_on_start': True}
+        url = f'http://127.0.0.1:{port}/api'
+        task = asyncio.create_task(main_module.main())
+        client = httpx.AsyncClient(trust_env=False, headers={'X-API-Key': 'k'})
+        async with client:
+
+            async def ask(method, path, **kwargs):
+                while True:
+                    assert not task.done()
+                    try:
+                        return (
+                            await client.request(method, url + path, **kwargs)
+                        ).json()
+                    except httpx.TransportError:
+                        tries.append(True)
+                        await asyncio.sleep(0.05)
+
+            await ask('PUT', '/settings', json=change)
+            while (await ask('GET', '/settings'))['restarting']:
+                await asyncio.sleep(0.05)
+            client.headers['X-API-Key'] = (await ask('POST', '/key'))['key']
+            monkeypatch.setattr(updates, '_ready', '9.9.9')
+            updates.stop_server()
+            while updates.is_ready():
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(1.5)
+            # Otherwise it could tell everybody once a second that Sentry is online.
+            assert app_env['bot'][-1] == 'cleaned up'
+            taken.close()
+            view = await ask('GET', '/settings')  # with the new key
+        app_env['exit']()
+        await task
+        return view
+
+    monkeypatch.setattr(updates, 'hand_over', hand_over)
+    view = asyncio.run(asyncio.wait_for(update(), timeout=20))
+
+    assert view['bot']['allowed_users'] == [7]
+    assert view['problem'] is None
+
+
+def test_an_update_while_sentry_waits_for_the_port(app_env, monkeypatch):
+    port = settings.server.port
+    taken = socket.socket()
+    updated = []
+
+    async def hand_over(is_exiting):
+        monkeypatch.setattr(updates, '_ready', None)
+        if not updated:
+            taken.bind(('127.0.0.1', port))
+            taken.listen()
+        updated.append(True)
+        return len(updated) == 2
+
+    async def update():
+        task = asyncio.create_task(main_module.main())
+        for count in (1, 2):
+            await asyncio.sleep(0.5)
+            monkeypatch.setattr(updates, '_ready', '9.9.9')
+            updates.stop_server()
+            while len(updated) < count:
+                assert not task.done()
+                await asyncio.sleep(0.02)
+        await task
+
+    monkeypatch.setattr(updates, 'hand_over', hand_over)
+    with taken:
+        asyncio.run(asyncio.wait_for(update(), timeout=10))
+
+    assert app_env['icon'].stopped
 
 
 def test_only_one_bot_runs_after_quick_restarts(app_env, monkeypatch):

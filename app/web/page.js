@@ -22,6 +22,11 @@ export function explain(id, error) {
   else say(id, 'Sentry did not answer. Check that it is still running.');
 }
 
+/** Did Sentry itself answer, but with an error? */
+export function isAnswer(error) {
+  return error instanceof RefusedKey || error instanceof Failed;
+}
+
 /** Disabling or removing an element takes the focus from it. */
 export function isFocusLost() {
   const { activeElement: element, body } = document;

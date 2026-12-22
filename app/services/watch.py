@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 
 from pystray import Icon
 
-from app.services import alerts, schedules
+from app.services import alerts, schedules, updates
 from app.services.system import SystemControl
 
 PAUSE = 5  # seconds
@@ -28,14 +28,18 @@ async def _repeat(do: Callable[[], Awaitable[None]]) -> None:
         await asyncio.sleep(PAUSE)
 
 
+def _what_the_menu_shows() -> tuple:
+    return SystemControl.countdown(), schedules.waiting(), updates.known_update()
+
+
 async def run(icon: Icon) -> None:
-    planned = None, None
+    shown = None, None, None
 
     async def look_at_schedules() -> None:
-        nonlocal planned
+        nonlocal shown
         await schedules.tick(lambda text: icon.notify(text, 'Sentry'))
-        if planned != (planned := (SystemControl.countdown(), schedules.waiting())):
-            icon.update_menu()  # which has an item to cancel it
+        if shown != (shown := _what_the_menu_shows()):
+            icon.update_menu()
 
     # A message that takes long to send must not hold up a schedule.
     await asyncio.gather(

@@ -8,6 +8,7 @@ from app.api.routes.schedules import router as schedules
 from app.api.routes.settings import public as sign_in
 from app.api.routes.settings import router as settings
 from app.api.routes.system import router as system
+from app.api.routes.updates import router as updates
 from app.core.version import __version__
 from app.schemas.system import Error
 from app.services.errors import SystemCommandError
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     app.include_router(schedules)
     app.include_router(sign_in)
     app.include_router(settings)
+    app.include_router(updates)
     app.include_router(docs)
     app.include_router(dashboard)
 

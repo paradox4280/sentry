@@ -13,6 +13,7 @@ from app.core.config import Settings, env_file, find_config, settings
 from app.core.files import replace
 from app.core.ports import BLOCKED_PORTS, can_listen
 from app.schemas.settings import SettingsChange
+from app.services import updates
 from app.services.network import EVERYWHERE
 
 logger = logging.getLogger(__name__)
@@ -74,7 +75,7 @@ def _change(
     write: Callable[[], None], is_done: Callable[[Settings], bool]
 ) -> tuple[Settings, Backup]:
     """Write to the files and return the resulting settings and the old files."""
-    if is_restarting():
+    if is_restarting() or updates.status.state == 'starting':
         raise SettingsError('Sentry is still restarting. Try again in a moment.', 409)
 
     backup: Backup = {}
@@ -172,8 +173,9 @@ def save(change: SettingsChange) -> bool:
 
 def apply() -> bool:
     """Use the saved settings. Returns whether there were any."""
-    global _next
+    global _next, _before
     if _next is None:
+        _before = None  # The last change works, so there is no way back any more.
         return False
     _use(_next)
     _next = None

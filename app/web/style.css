@@ -671,6 +671,12 @@ td {
   background: var(--danger);
 }
 
+progress {
+  width: min(100%, 22rem);
+  height: 0.75rem;
+  accent-color: var(--line);
+}
+
 .warning {
   color: var(--danger);
   font-weight: 600;
@@ -696,7 +702,8 @@ footer {
 
 #settings-title:focus,
 #schedules-title:focus,
-#devices-title:focus {
+#devices-title:focus,
+#update-title:focus {
   outline: none;
 }
 

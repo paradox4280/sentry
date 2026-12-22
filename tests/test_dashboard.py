@@ -36,6 +36,7 @@ def test_page_loads_nothing_from_elsewhere(client):
     for file in WEB.iterdir():
         if file.suffix != '.png':
             text = file.read_text(encoding='utf-8')
+            text = re.sub(r'<a [^>]*>', '', text)  # loads nothing until a click
             assert not re.search(r'(src|href|from|url\()\W{0,3}(https?:)?//', text)
 
 

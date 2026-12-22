@@ -165,6 +165,45 @@ def test_get_update(monkeypatch, current, tag, expected):
     assert updates.get_update() == expected
 
 
+def test_install_an_update(monkeypatch):
+    started = []
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(updates, '__version__', '1.0.0')
+    monkeypatch.setattr(updates, 'start', lambda: started.append(True))
+    monkeypatch.setattr(tray.webbrowser, 'open', lambda url: pytest.fail('opened'))
+
+    def get(url, **kwargs):
+        request = httpx.Request('GET', url)
+        return httpx.Response(200, json={'tag_name': 'v2.0.0'}, request=request)
+
+    monkeypatch.setattr(updates.httpx, 'get', get)
+
+    async def click():
+        icon, items = start(monkeypatch, loop=asyncio.get_running_loop())
+        items['Check for Updates'](icon)
+        assert await asyncio.to_thread(icon.notified.wait, 5)
+        assert icon.notes[0].startswith('Sentry 2.0.0 is available.')
+        assert icon.menu_updated.is_set()
+        assert started == []
+
+        # A click does what the menu said, also when a newer version is known by now.
+        monkeypatch.setattr(updates, '_found', None)
+        items = {item.text: item for item in icon.menu.items}
+        monkeypatch.setattr(updates, '_found', (0, '2.0.0'))
+        icon.notified.clear()
+        items['Check for Updates'](icon)
+        assert await asyncio.to_thread(icon.notified.wait, 5)
+        assert started == []
+
+        items = {item.text: item for item in icon.menu.items}
+        await asyncio.to_thread(items['Install Sentry 2.0.0'], icon)
+        await asyncio.sleep(0.05)
+
+    asyncio.run(click())
+
+    assert started == [True]
+
+
 def test_get_update_raises_on_http_errors(monkeypatch):
     def get(url, **kwargs):
         return httpx.Response(403, request=httpx.Request('GET', url))

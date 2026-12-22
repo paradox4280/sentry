@@ -5,22 +5,23 @@ from ipaddress import ip_address
 
 import psutil
 
-from app.core.config import settings
+from app.core.config import ServerConfig, settings
 
 # A server on one of these listens on every address, which is not a place to go to.
 EVERYWHERE = {'0.0.0.0': '127.0.0.1', '::': '::1'}
 
 
-def server_url(host: str) -> str:
+def server_url(host: str, server: ServerConfig | None = None) -> str:
+    server = server or settings.server
     if ':' in host:
         host = f'[{host}]'
-    scheme = 'https' if settings.server.ssl_certfile else 'http'
-    return f'{scheme}://{host}:{settings.server.port}'
+    scheme = 'https' if server.ssl_certfile else 'http'
+    return f'{scheme}://{host}:{server.port}'
 
 
-def local_url() -> str:
-    host = settings.server.host
-    return server_url(EVERYWHERE.get(host, host))
+def local_url(server: ServerConfig | None = None) -> str:
+    host = (server or settings.server).host
+    return server_url(EVERYWHERE.get(host, host), server)
 
 
 def lan_address() -> str:

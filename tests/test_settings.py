@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from app.api.app import create_app
 from app.bot import bot
 from app.core.config import Settings, settings
-from app.services import network, sign_in
+from app.services import network, sign_in, updates
 from app.services import settings as service
 
 can_listen = service.can_listen
@@ -258,6 +258,16 @@ def test_a_file_that_cannot_be_written_is_reported(client, folder, name):
 
     assert response.status_code == 500
     assert response.json()['detail'] == 'Sentry could not write its settings files.'
+    assert contents(folder) == before
+
+
+def test_nothing_changes_while_a_new_version_takes_over(client, folder, monkeypatch):
+    before = contents(folder)
+    monkeypatch.setattr(updates.status, 'state', 'starting')
+
+    for response in (client.put('/api/settings', json=CHANGE), client.post('/api/key')):
+        assert response.status_code == 409
+        assert 'still restarting' in response.json()['detail']
     assert contents(folder) == before
 
 

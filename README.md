@@ -16,6 +16,7 @@ Sentry runs in the Windows system tray and lets you control your PC remotely, th
 - Settings page in the dashboard, with a QR code that connects your phone
 - HTTP API with API-key authentication, optional HTTPS and Swagger documentation
 - Each signed-in device has its own key and can be signed out from any other. Wrong keys lead to a waiting time
+- Updates with one click, in the settings or the tray menu. If the new version does not start, the old one keeps running
 - Tray menu to open the dashboard and the log, check for updates and, in the `.exe`, start Sentry with Windows
 
 ### Requirements
@@ -121,6 +122,14 @@ Add them in the settings. Before a scheduled shutdown, reboot or sleep there is 
 - **Skip** leaves out the next time only.
 - A time at which the PC was off or asleep is not made up. A schedule that waits goes on waiting if Sentry restarts, but not if the PC does.
 
+#### Updates
+
+The settings say whether there is a newer version. **Install** downloads it from this repository's [releases page](https://github.com/paradox4280/sentry/releases/latest), compares it with the checksum there and starts it. **Check for Updates** in the tray menu does the same.
+
+The new version takes the place of the old `.exe` and keeps its file name, even if that has the old version in it. So shortcuts, **Start with Windows** and the firewall of Windows go on working. If the new version does not answer within 2 minutes, Sentry puts the old one back.
+
+This only works in the `.exe`. From source, use `git pull` and `uv sync`.
+
 ### Telegram bot
 
 | Command | Action |
@@ -161,6 +170,7 @@ curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8443/api/shut
 | `GET /api/screenshot` | Picture of the screen, if the settings allow it |
 | `GET /api/schedules`, `POST /api/schedules` | List the schedules, or add one: `{"action": "shutdown", "time": "01:00", "days": [0, 1, 2, 3, 4]}`. 0 is Monday |
 | `PUT /api/schedules/{id}`, `DELETE /api/schedules/{id}` | Change or remove a schedule |
+| `GET /api/update`, `POST /api/update` | Ask whether there is a newer version, or install it |
 | `GET /api/settings`, `PUT /api/settings` | Show or change the settings. A change restarts Sentry |
 | `POST /api/key` | Make a new API key. The old one stops working at once, and all other devices are signed out |
 | `POST /api/connect` | QR code that signs in a phone |

@@ -65,6 +65,7 @@ def dashboard_problem(port: int) -> str | None:
         'app.js',
         'settings.js',
         'schedules.js',
+        'updates.js',
         'controls.js',
         'page.js',
         'style.css',
