@@ -68,12 +68,27 @@
             <button data-action="shutdown">Shut down</button>
             <button data-action="reboot">Reboot</button>
             <button data-action="logoff">Log off</button>
+            <button data-action="sleep">Sleep</button>
           </div>
         </div>
         <p id="notice" role="alert"></p>
       </section>
 
       <main id="activity">
+        <section id="sound" aria-labelledby="sound-title" hidden>
+          <h2 id="sound-title">Sound</h2>
+          <div id="volume-row">
+            <button id="mute" type="button" aria-pressed="false">Mute</button>
+            <input id="volume" type="range" min="0" max="100" step="1" aria-label="Volume" />
+            <span id="volume-text" aria-hidden="true"></span>
+          </div>
+          <div id="media" role="group" aria-label="Music and videos">
+            <button type="button" data-media="previous">Previous</button>
+            <button type="button" data-media="play">Play or pause</button>
+            <button type="button" data-media="next">Next</button>
+          </div>
+          <p id="sound-result" class="result" role="status"></p>
+        </section>
         <section id="cpu" class="chart"></section>
         <section id="memory" class="chart"></section>
         <details id="history">
@@ -85,6 +100,30 @@
             <tbody></tbody>
           </table>
         </details>
+
+        <details id="apps">
+          <summary>Show the apps that use most of the CPU</summary>
+          <table>
+            <thead>
+              <tr><th scope="col">App</th><th scope="col">CPU</th><th scope="col">Memory</th><td></td></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <p id="apps-result" class="result" role="status"></p>
+        </details>
+
+        <section id="screen" aria-labelledby="screen-title" hidden>
+          <h2 id="screen-title">Screen</h2>
+          <button id="take-picture" type="button">Show the screen</button>
+          <p id="screen-result" class="result" role="status"></p>
+          <figure id="picture-box" hidden>
+            <div id="picture-frame"><img id="picture" alt="" /></div>
+            <figcaption>
+              <span id="picture-time"></span>
+              <button id="full-size" type="button" aria-pressed="false">Full size</button>
+            </figcaption>
+          </figure>
+        </section>
 
         <section aria-labelledby="storage-title">
           <h2 id="storage-title">Storage</h2>
@@ -162,6 +201,18 @@
               </fieldset>
 
               <fieldset>
+                <legend>Screenshots</legend>
+                <label class="check"><input name="screenshots" type="checkbox" /> Let signed-in devices see the screen</label>
+                <p id="screenshots-elsewhere" class="help" hidden>
+                  You can only allow this on the PC itself: choose <strong>Settings</strong> in Sentry’s tray menu.
+                </p>
+                <p class="help">
+                  The dashboard then has a button that takes a picture of the screen.
+                  <span id="pictures-not-encrypted">The pictures cross the network without encryption.</span>
+                </p>
+              </fieldset>
+
+              <fieldset>
                 <legend>Telegram bot</legend>
                 <label class="check"><input name="bot" type="checkbox" /> Control this PC with a Telegram bot</label>
                 <p id="bot-state" class="result" role="status"></p>
@@ -211,10 +262,21 @@
       </form>
     </dialog>
 
+    <dialog id="app-question" aria-labelledby="app-question-title">
+      <form method="dialog">
+        <h2 id="app-question-title"></h2>
+        <p id="app-question-text"></p>
+        <div class="answers">
+          <button value="">Go back</button>
+          <button id="app-question-yes" class="danger" value="yes"></button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="confirm" aria-labelledby="confirm-title">
       <form method="dialog">
         <h2 id="confirm-title"></h2>
-        <p>Unsaved work will be lost.</p>
+        <p id="confirm-warning"></p>
         <fieldset id="when">
           <legend>When</legend>
           <div class="choices">

@@ -60,7 +60,15 @@ def wait_for_health(process: subprocess.Popen, port: int) -> dict:
 def dashboard_problem(port: int) -> str | None:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     opener.addheaders = [('X-API-Key', API_KEY)]
-    for name in ('', 'app.js', 'settings.js', 'style.css', 'api/settings'):
+    for name in (
+        '',
+        'app.js',
+        'settings.js',
+        'controls.js',
+        'page.js',
+        'style.css',
+        'api/settings',
+    ):
         try:
             opener.open(f'http://127.0.0.1:{port}/{name}', timeout=10).close()
         except OSError as error:

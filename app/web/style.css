@@ -160,7 +160,7 @@ button.quiet {
   font-weight: 600;
 }
 
-input:not([type='checkbox'], [type='radio']),
+input:not([type='checkbox'], [type='radio'], [type='range']),
 select {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
@@ -425,11 +425,12 @@ nav > * {
 
 #power {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.5rem;
 }
 
-#power button {
+#power button,
+#media button {
   padding-inline: 0;
   white-space: nowrap;
 }
@@ -520,6 +521,92 @@ nav > * {
 .is-stale .plot,
 .is-stale .value {
   opacity: 0.45;
+}
+
+/* Sound, apps and the screen */
+
+#volume-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+#volume {
+  flex: 1;
+  min-width: 0;
+  height: 2.75rem;
+  margin: 0;
+  accent-color: var(--button);
+}
+
+#volume-text {
+  width: 3.75rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#media {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+#activity .result {
+  margin-top: 0.75rem;
+}
+
+[aria-pressed='true'],
+[aria-pressed='true']:hover {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--button-text);
+}
+
+#apps table {
+  width: 100%;
+}
+
+#apps tbody th {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#apps tr > :last-child {
+  padding-right: 0;
+  text-align: right;
+}
+
+#screen button {
+  margin-top: 0.75rem;
+}
+
+figure {
+  margin: 0.75rem 0 0;
+}
+
+figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--ink-soft);
+}
+
+#picture-frame {
+  max-height: 80dvh;
+  overflow: auto;
+  border: 1.5px solid var(--rule);
+}
+
+#picture {
+  display: block;
+  max-width: 100%;
+}
+
+.is-full #picture {
+  max-width: none;
 }
 
 summary {

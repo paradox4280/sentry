@@ -12,21 +12,28 @@ import {
   signInDevice,
 } from './api.js';
 import { Chart } from './chart.js';
-import { closeSettings, openSettings, setUpSettings } from './settings.js';
+import { resetControls, resumeControls, showControls } from './controls.js';
+import { $, say, whenRefused } from './page.js';
+import { closeSettings, openSettings } from './settings.js';
 
 const POLL = 2000; // ms between two looks at the PC
 const DOUBLE_TAP = 700; // ms in which a second tap is not a new decision
 const HISTORY = 5 * 60 * 1000; // ms of CPU and memory to keep
 const ALMOST_FULL = 90; // percent
 
-const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat([], { timeStyle: 'short' });
 const seconds = new Intl.DateTimeFormat([], { timeStyle: 'medium' });
 
 const POWER = {
   shutdown: { ask: 'Shut down', state: 'Shutting down', cancel: 'Cancel shutdown' },
   reboot: { ask: 'Reboot', state: 'Rebooting', cancel: 'Cancel reboot' },
-  logoff: { ask: 'Log off', state: 'Logging off' },
+  logoff: { ask: 'Log off', state: 'Logging off', isAtOnce: true },
+  sleep: {
+    ask: 'Put to sleep',
+    title: (name) => `Put ${name} to sleep?`,
+    warning: 'Sentry cannot wake it up again.',
+    isAtOnce: true,
+  },
 };
 
 let points = []; // { time, cpu, memory }
@@ -34,6 +41,7 @@ let status = null; // the last answer
 let seen = 0; // when it came
 let due = null; // when the scheduled shutdown or reboot happens
 let asked = 0; // when the question before a shutdown appeared
+let sentToSleep = -Infinity; // when the PC was last told to sleep from here
 let elsewhere = false; // Windows has a shutdown scheduled that Sentry does not know about
 let failures = 0;
 let timer = 0;
@@ -122,6 +130,7 @@ function show(answer) {
 
   showStorage(answer.disks);
   showBattery(answer.battery);
+  showControls(answer);
   showGuard();
 }
 
@@ -197,8 +206,7 @@ function showBattery(battery) {
 // The padlock, the countdown and the buttons under them
 
 function setGuard({ title, detail = '', locked, counting = false, away = false, cancel = '' }) {
-  // Only write changes, or a screen reader would repeat this every two seconds.
-  if ($('state').textContent !== title) $('state').textContent = title;
+  say('state', title);
   $('state-detail').textContent = detail;
   $('padlock').classList.toggle('is-counting', counting);
   $('padlock').classList.toggle('is-away', away);
@@ -261,6 +269,8 @@ function showAway(reason = '') {
   } else if (action) {
     detail += `A ${action} was set for ${time.format(due)}. `;
   }
+  // It still answers for a moment, but not for long.
+  if (seen - sentToSleep < PATIENCE) title = 'Asleep';
   if (reason) [title, detail] = ['Sentry is not letting you in', `${reason} `];
   setGuard({ title, detail: `${detail}This page keeps trying.`, locked: true, away: true });
   $('dashboard').hidden = false;
@@ -287,6 +297,7 @@ async function act(path, button) {
   try {
     await call(path, { method: 'POST' });
     if (path === '/api/cancel') elsewhere = false;
+    if (path === '/api/sleep') sentToSleep = Date.now();
     return true;
   } catch (error) {
     if (error instanceof RefusedKey) refuse();
@@ -333,8 +344,10 @@ function describeChoice(action) {
 
 function askPower(action, button) {
   const dialog = $('confirm');
-  $('confirm-title').textContent = `${POWER[action].ask} ${status.hostname}?`;
-  $('when').hidden = action === 'logoff';
+  const { ask, title, warning = 'Unsaved work will be lost.', isAtOnce = false } = POWER[action];
+  $('confirm-title').textContent = title?.(status.hostname) ?? `${ask} ${status.hostname}?`;
+  $('confirm-warning').textContent = warning;
+  $('when').hidden = isAtOnce;
   dialog.querySelector('[name=when][value="0"]').checked = true;
   describeChoice(action);
 
@@ -363,6 +376,7 @@ function showPage() {
   $('to-settings').hidden = inSettings();
   if (inSettings()) openSettings();
   else closeSettings();
+  resumeControls();
 }
 
 async function changePage() {
@@ -427,6 +441,7 @@ function signOut(reason = '') {
   elsewhere = false;
   points = [];
   closeSettings();
+  resetControls();
   $('confirm').close('');
   notice('');
   document.title = 'Sentry';
@@ -504,7 +519,7 @@ window.addEventListener('storage', (event) => {
 window.addEventListener('hashchange', changePage);
 setInterval(tick, 1000);
 
-setUpSettings(refuse);
+whenRefused(refuse);
 await useCode();
 // Older versions of Sentry kept the API key here.
 if (key && isRemembered()) signInDevice(key).catch(() => {});

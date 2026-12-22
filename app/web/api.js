@@ -64,9 +64,12 @@ export async function changeKey() {
   }
 }
 
-/** @param {{method?: string, body?: object, using?: string}} options using: another key */
+/**
+ * @param {{method?: string, body?: object, using?: string, blob?: boolean}} options
+ *   using: another key, blob: the answer is a file
+ */
 export async function call(path, options = {}) {
-  const { method = 'GET', body, using = key } = options;
+  const { method = 'GET', body, using = key, blob = false } = options;
   const headers = {};
   // Headers only carry bytes, so send the UTF-8 bytes of the key.
   if (using) {
@@ -81,6 +84,7 @@ export async function call(path, options = {}) {
     cache: 'no-store',
     signal: AbortSignal.timeout(method === 'GET' ? PATIENCE : 2 * PATIENCE),
   });
+  if (blob && response.ok) return response.blob();
   const answer = await response.json().catch(() => ({}));
   if (response.status === 401) {
     if (path !== '/api/key') await changing?.catch(() => {});

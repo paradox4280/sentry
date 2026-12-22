@@ -117,6 +117,21 @@ def test_saving_changes_the_files_and_restarts(client, folder, monkeypatch):
     assert settings.server.ssl_keyfile == Path('k.pem')
 
 
+def test_screenshots_are_only_written_when_they_change(folder):
+    client = TestClient(
+        create_app(), headers={'X-API-Key': KEY}, client=('127.0.0.1', 1)
+    )
+
+    client.put('/api/settings', json=CHANGE | {'screenshots': False})
+    assert 'screenshots' not in (folder / 'config.json').read_text(encoding='utf-8')
+
+    service.apply()
+    client.put('/api/settings', json=CHANGE | {'screenshots': True})
+    service.apply()
+    assert settings.server.screenshots is True
+    assert client.get('/api/settings').json()['screenshots'] is True
+
+
 def test_saving_the_same_settings_does_not_restart(client):
     service.restart = lambda: pytest.fail('restarted')
     same = {'host': '127.0.0.1', 'port': 8000, 'allowed_users': []}

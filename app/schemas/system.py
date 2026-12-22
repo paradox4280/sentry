@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Success(BaseModel):
@@ -30,6 +30,28 @@ class Battery(BaseModel):
     charging: bool
 
 
+class Volume(BaseModel):
+    percent: int
+    muted: bool
+
+
+class VolumeChange(BaseModel):
+    percent: int | None = Field(default=None, ge=0, le=100)
+    muted: bool | None = None
+
+
+class App(BaseModel):
+    name: str
+    processes: int
+    cpu_percent: float = Field(description='Of all processor cores together')
+    memory: int
+
+
+class CloseApp(BaseModel):
+    name: str = Field(description='As in the list of apps, for example notepad.exe')
+    force: bool = Field(default=False, description='End it without asking it to save')
+
+
 class Scheduled(BaseModel):
     action: Literal['reboot', 'shutdown']
     delay: int
@@ -47,3 +69,5 @@ class SystemStatus(BaseModel):
     battery: Battery | None
     locked: bool | None
     scheduled: Scheduled | None = None
+    volume: Volume | None = None
+    screenshots: bool = Field(default=False, description='Whether they are allowed')

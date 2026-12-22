@@ -4,7 +4,10 @@ Sentry runs in the Windows system tray and lets you control your PC remotely, th
 
 ### Features
 
-- Lock, log off, reboot or shut down the PC, now or after a delay, and cancel a scheduled shutdown
+- Lock, log off, reboot or shut down the PC, now or after a delay, cancel a scheduled shutdown, or put it to sleep
+- Change the volume and press the media keys
+- See which apps use most of the CPU, and close one
+- See the screen, if you allow it on the PC first
 - See uptime, CPU, memory, disks, battery and whether the PC is locked
 - Telegram bot that only obeys the users you list, and asks before it shuts anything down
 - Web dashboard for your phone or PC, with live CPU and memory charts and a countdown you can cancel
@@ -74,6 +77,7 @@ Use a long random `API_KEY`. You can leave `BOT_TOKEN` empty if the bot is disab
 | `server.host` | `0.0.0.0` accepts connections from your network, `127.0.0.1` only from this PC |
 | `server.port` | Port of the dashboard and the HTTP API, 8443 if you leave it out |
 | `server.ssl_certfile`, `server.ssl_keyfile` | Full paths to a certificate and its key. Set both to use HTTPS |
+| `server.screenshots` | `true` lets signed-in devices take pictures of the screen, `false` if you leave it out |
 | `bot.disable` | `true` runs the HTTP API without the bot |
 | `bot.allowed_users` | Telegram user IDs that may control the PC. Send the bot `/start` to see yours |
 | `bot.notify_on_start` | Sends the allowed users a message when Sentry comes online |
@@ -100,6 +104,10 @@ With **Stay signed in on this device** the browser gets a key of its own, which 
 
 After 5 wrong keys a device has to wait a minute before it can try the API key again, and twice as long after each further wrong one, up to an hour. Devices that are signed in are not affected.
 
+To see the screen from another device, choose **Settings** in the tray menu and allow screenshots. That only works on the PC itself, so nobody can switch them on with a phone that they found.
+
+Sentry can put the PC to sleep but not wake it up, because it sleeps too.
+
 The dashboard only knows about shutdowns and reboots that were scheduled and cancelled with Sentry since it was last started.
 
 ### Telegram bot
@@ -109,9 +117,13 @@ The dashboard only knows about shutdowns and reboots that were scheduled and can
 | `/status` | Show the state of the PC |
 | `/lock` | Lock the PC |
 | `/logoff` | Log off |
+| `/sleep` | Put the PC to sleep |
 | `/reboot [delay]` | Reboot, for example `/reboot 10m` |
 | `/shutdown [delay]` | Shut down, for example `/shutdown 2h` |
 | `/cancel` | Cancel a scheduled reboot or shutdown |
+| `/volume [0 to 100]` | Show or change the volume |
+| `/mute` | Mute the sound, or switch it on again |
+| `/play`, `/next`, `/previous` | Press a media key |
 
 A delay is a number of seconds, or a number with `s`, `m` or `h`, up to 24 hours. Commands sent while the PC is off are ignored when it starts again.
 
@@ -130,6 +142,12 @@ curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8443/api/shut
 | `POST /api/lock`, `POST /api/logoff` | Lock, log off |
 | `POST /api/reboot`, `POST /api/shutdown` | Reboot, shut down (`timeout`, 2 by default) |
 | `POST /api/cancel` | Cancel a scheduled reboot or shutdown |
+| `POST /api/sleep` | Put the PC to sleep. Sentry cannot wake it up |
+| `PUT /api/volume` | Change the volume: `{"percent": 30, "muted": false}` |
+| `POST /api/media/{key}` | Press a media key: `play`, `next` or `previous` |
+| `GET /api/apps` | The apps that use most of the CPU |
+| `POST /api/apps/close` | Close an app: `{"name": "notepad++.exe"}`, or end it with `"force": true` |
+| `GET /api/screenshot` | Picture of the screen, if the settings allow it |
 | `GET /api/settings`, `PUT /api/settings` | Show or change the settings. A change restarts Sentry |
 | `POST /api/key` | Make a new API key. The old one stops working at once, and all other devices are signed out |
 | `POST /api/connect` | QR code that signs in a phone |

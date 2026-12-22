@@ -16,16 +16,21 @@ from telegram.request import HTTPXRequest
 
 from app.bot.handlers.system import (
     COMMANDS,
+    MEDIA,
     cancel_handler,
     confirm_handler,
     error_handler,
     help_handler,
     lock_handler,
     log_off_handler,
+    media_handler,
+    mute_handler,
     reboot_handler,
     shutdown_handler,
+    sleep_handler,
     status_handler,
     unauthorised_handler,
+    volume_handler,
 )
 from app.core.config import settings
 from app.core.version import __version__
@@ -62,6 +67,10 @@ def create_bot() -> Application:
         ('reboot', reboot_handler),
         ('shutdown', shutdown_handler),
         ('logoff', log_off_handler),
+        ('sleep', sleep_handler),
+        ('volume', volume_handler),
+        ('mute', mute_handler),
+        *((key, media_handler(key)) for key in MEDIA),
     ):
         app.add_handler(CommandHandler(name, handler, filters=new & allowed))
     app.add_handler(

@@ -26,6 +26,8 @@ class SettingsView(BaseModel):
     host: str
     port: int
     https: bool
+    screenshots: bool
+    is_on_this_pc: bool = Field(description='Whether the PC itself asks')
     bot: BotSettings
     addresses: list[str] = Field(description='Where other devices can reach this PC')
     devices: list[DeviceView] = Field(description='Devices that stay signed in')
@@ -44,6 +46,10 @@ class SettingsChange(BaseModel):
     )
     allowed_users: list[Annotated[int, Field(ge=1)]]
     notify_on_start: bool
+    screenshots: bool | None = Field(
+        default=None,
+        description='Leave it out to keep it. Only the PC itself can allow them',
+    )
 
 
 class Saved(BaseModel):

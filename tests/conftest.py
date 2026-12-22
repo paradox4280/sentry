@@ -35,6 +35,24 @@ def unlocked(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_controls(monkeypatch):
+    # Safety net: no test may change the sound, type, look at the screen or sleep.
+    from app.services import screen, sound
+    from app.services.system import SystemControl
+
+    def no_speakers():
+        raise OSError('There are no speakers in a test')
+
+    def fail(*args):
+        raise AssertionError('tried to control the real PC')
+
+    monkeypatch.setattr(sound, '_speakers', no_speakers)
+    monkeypatch.setattr(sound, '_send', fail)
+    monkeypatch.setattr(screen, '_take', fail)
+    monkeypatch.setattr(SystemControl, '_suspend', fail)
+
+
+@pytest.fixture(autouse=True)
 def nothing_scheduled(monkeypatch):
     from app.services.system import SystemControl
 

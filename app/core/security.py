@@ -1,6 +1,7 @@
 import hmac
 import logging
 import math
+from ipaddress import ip_address
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Security, status
@@ -20,6 +21,17 @@ api_key_header = APIKeyHeader(
 
 def client_address(request: Request) -> str:
     return request.client.host if request.client else 'unknown'
+
+
+def is_on_this_pc(request: Request) -> bool:
+    # Without a local address in its settings, Sentry opens at the one of the network.
+    address, server = client_address(request), request.scope.get('server')
+    if server and server[0] == address:
+        return True
+    try:
+        return ip_address(address).is_loopback
+    except ValueError:
+        return False
 
 
 async def authenticate(
