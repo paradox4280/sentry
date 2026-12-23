@@ -38,7 +38,7 @@ def load[T](name: str, kind: type[T]) -> list[T]:
 
 
 def save(name: str, items: list) -> None:
-    content = json.dumps([item.model_dump() for item in items], indent=4)
+    content = json.dumps([item.model_dump(mode='json') for item in items], indent=4)
     try:
         replace(_path(name), content.encode())
     except OSError:

@@ -168,10 +168,21 @@
             </div>
           </section>
 
+          <section aria-labelledby="schedules-title">
+            <h3 id="schedules-title" tabindex="-1">Schedules</h3>
+            <p class="help">
+              Sentry can shut the PC down every night, for example. It gives a warning on the PC 5 minutes before, and you
+              can still cancel it there, on the dashboard or with the bot.
+            </p>
+            <ul id="schedules" class="list" hidden></ul>
+            <button id="add-schedule" type="button">Add a schedule</button>
+            <p id="schedules-result" class="result" role="status"></p>
+          </section>
+
           <section id="devices-section" aria-labelledby="devices-title">
             <h3 id="devices-title" tabindex="-1">Signed-in devices</h3>
             <p class="help">Sign out a device that you lost or no longer use. The others stay signed in.</p>
-            <ul id="devices" hidden></ul>
+            <ul id="devices" class="list" hidden></ul>
             <p id="devices-result" class="result" role="status"></p>
           </section>
 
@@ -229,7 +240,15 @@
                       The bot tells you your ID when you send it /start. Put a space between two IDs.
                     </span>
                   </p>
-                  <label class="check"><input name="notify" type="checkbox" /> Send a message when Sentry starts</label>
+                  <fieldset id="alerts">
+                    <legend>Send a message when</legend>
+                    <label class="check"><input name="notify" type="checkbox" /> Sentry starts</label>
+                    <label class="check"><input name="alert" type="checkbox" value="schedule" /> a schedule is about to run</label>
+                    <label class="check"><input name="alert" type="checkbox" value="sign_in" /> a new device stays signed in, or somebody tries several wrong keys</label>
+                    <label class="check"><input name="alert" type="checkbox" value="disk" /> a disk is almost full</label>
+                    <label class="check"><input name="alert" type="checkbox" value="battery" /> the battery is low</label>
+                    <label class="check"><input name="alert" type="checkbox" value="unlock" /> somebody unlocks the PC</label>
+                  </fieldset>
                 </fieldset>
               </fieldset>
 
@@ -258,6 +277,51 @@
         <div class="answers">
           <button value="">Go back</button>
           <button class="danger" value="yes">Make a new key</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="schedule-question" aria-labelledby="schedule-title">
+      <form method="dialog">
+        <h2 id="schedule-title"></h2>
+        <p class="field">
+          <label for="schedule-action">What to do</label>
+          <select id="schedule-action" name="action">
+            <option value="shutdown">Shut down</option>
+            <option value="reboot">Reboot</option>
+            <option value="sleep">Sleep</option>
+            <option value="lock">Lock</option>
+          </select>
+        </p>
+        <p class="field">
+          <label for="schedule-time">Time on the PC</label>
+          <input id="schedule-time" name="time" type="time" required />
+        </p>
+        <fieldset>
+          <legend>Days</legend>
+          <div class="choices" id="schedule-days">
+            <label><input type="checkbox" name="day" value="0" /><span></span></label>
+            <label><input type="checkbox" name="day" value="1" /><span></span></label>
+            <label><input type="checkbox" name="day" value="2" /><span></span></label>
+            <label><input type="checkbox" name="day" value="3" /><span></span></label>
+            <label><input type="checkbox" name="day" value="4" /><span></span></label>
+            <label><input type="checkbox" name="day" value="5" /><span></span></label>
+            <label><input type="checkbox" name="day" value="6" /><span></span></label>
+          </div>
+          <p id="no-day" class="warning" role="alert" hidden>Choose at least one day.</p>
+        </fieldset>
+        <div>
+          <label class="check"><input name="idle" type="checkbox" /> Wait until nobody is using the PC</label>
+          <p id="idle-row" hidden>
+            <label>
+              <input name="idle_minutes" type="number" inputmode="numeric" min="5" max="600" step="1" required />
+              minutes without a key press, a mouse move or a film (5 to 600)
+            </label>
+          </p>
+        </div>
+        <div class="answers">
+          <button value="" formnovalidate>Go back</button>
+          <button id="save-schedule" class="primary" value="yes">Save</button>
         </div>
       </form>
     </dialog>

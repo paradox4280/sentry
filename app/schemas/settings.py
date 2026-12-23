@@ -2,6 +2,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from app.core.config import Alert
+from app.schemas.schedules import Schedules
+
 BotState = Literal['off', 'connecting', 'online', 'refused', 'failed']
 
 
@@ -10,6 +13,7 @@ class BotSettings(BaseModel):
     has_token: bool
     allowed_users: list[int]
     notify_on_start: bool
+    alerts: list[Alert]
     state: BotState
     name: str
 
@@ -31,6 +35,7 @@ class SettingsView(BaseModel):
     bot: BotSettings
     addresses: list[str] = Field(description='Where other devices can reach this PC')
     devices: list[DeviceView] = Field(description='Devices that stay signed in')
+    schedules: Schedules
     restarting: bool = Field(description='Whether saved settings are yet to be used')
     problem: str | None = Field(description='Why the last change was undone')
 
@@ -46,6 +51,9 @@ class SettingsChange(BaseModel):
     )
     allowed_users: list[Annotated[int, Field(ge=1)]]
     notify_on_start: bool
+    alerts: list[Alert] | None = Field(
+        default=None, description='Leave it out to keep it'
+    )
     screenshots: bool | None = Field(
         default=None,
         description='Leave it out to keep it. Only the PC itself can allow them',

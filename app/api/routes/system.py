@@ -15,7 +15,7 @@ from app.schemas.system import (
     Volume,
     VolumeChange,
 )
-from app.services import apps, screen, sound
+from app.services import apps, schedules, screen, sound
 from app.services.errors import ensure_success
 from app.services.status import get_status
 from app.services.system import MAX_DELAY, SystemControl
@@ -113,7 +113,7 @@ async def log_off():
     summary='Cancel Command',
 )
 async def cancel():
-    result = await SystemControl.cancel()
+    result = await schedules.cancel()
 
     return Success(message=ensure_success(result))
 

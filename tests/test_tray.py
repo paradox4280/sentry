@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sys
 import threading
@@ -7,6 +8,7 @@ import pytest
 
 from app.core.config import settings
 from app.services import autostart, network, sign_in, updates
+from app.services.system import SystemControl
 from app.tray import app as tray
 
 
@@ -17,6 +19,7 @@ class FakeIcon:
         self.visible = False
         self.stopped = False
         self.notified = threading.Event()
+        self.menu_updated = threading.Event()
 
     def run_detached(self, setup=None):
         # The real icon also becomes ready on its own thread, a little later.
@@ -29,10 +32,13 @@ class FakeIcon:
     def stop(self):
         self.stopped = True
 
+    def update_menu(self):
+        self.menu_updated.set()
 
-def start(monkeypatch, on_exit=lambda: None):
+
+def start(monkeypatch, on_exit=lambda: None, loop=None):
     monkeypatch.setattr(tray, 'Icon', FakeIcon)
-    icon = tray.start_tray(on_exit)
+    icon = tray.start_tray(on_exit, loop)
     return icon, {item.text: item for item in icon.menu.items}
 
 
@@ -202,3 +208,44 @@ def test_autostart(monkeypatch):
 
     assert not autostart.is_enabled()
     autostart.set_enabled(False)
+
+
+def test_cancel_item_only_while_something_is_planned(monkeypatch):
+    icon, items = start(monkeypatch)
+    names = [item.text for item in icon.menu.items if item.visible]
+    assert not any(name.startswith('Cancel') for name in names)
+
+    SystemControl.sleep_after(300)
+
+    names = [item.text for item in icon.menu.items if item.visible]
+    assert 'Cancel Sleep' in names
+
+
+@pytest.mark.parametrize(
+    ('answer', 'notes', 'left'),
+    [
+        ({'code': 0, 'out': '', 'err': ''}, [], False),
+        ({'code': 5, 'out': '', 'err': 'Access denied'}, ['Access denied'], True),
+    ],
+)
+def test_cancel_item(monkeypatch, answer, notes, left):
+    async def run(command, *args, **kwargs):
+        assert command == ['shutdown', '/a']
+        return answer
+
+    async def click():
+        icon, _ = start(monkeypatch, loop=asyncio.get_running_loop())
+        SystemControl._remember('shutdown', 300)
+        items = {item.text: item for item in icon.menu.items}
+        # The menu has a thread of its own.
+        await asyncio.to_thread(items['Cancel Shutdown'], icon)
+        assert await asyncio.to_thread(icon.menu_updated.wait, 5)
+        return icon
+
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(SystemControl, 'run', run)
+
+    icon = asyncio.run(click())
+
+    assert icon.notes == notes
+    assert (SystemControl.scheduled() is not None) == left

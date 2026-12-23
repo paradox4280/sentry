@@ -35,6 +35,7 @@ from app.bot.handlers.system import (
 from app.core.config import settings
 from app.core.version import __version__
 from app.schemas.settings import BotState
+from app.services import alerts
 
 RETRY_FIRST = 5
 RETRY_MAX = 300
@@ -144,8 +145,10 @@ async def _poll(app: Application) -> None:
         )
         status.state, status.name = 'online', app.bot.username
         await _announce(app.bot)
+        alerts.sender = app.bot
         await asyncio.Event().wait()
     finally:
+        alerts.sender = None
         await _stop(app)
 
 

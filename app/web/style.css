@@ -695,6 +695,7 @@ footer {
 }
 
 #settings-title:focus,
+#schedules-title:focus,
 #devices-title:focus {
   outline: none;
 }
@@ -763,13 +764,13 @@ footer {
   font-weight: 600;
 }
 
-#devices {
+ul.list {
   display: grid;
   width: 100%;
   list-style: none;
 }
 
-#devices li {
+.list li {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
@@ -779,6 +780,38 @@ footer {
 
 #devices button {
   grid-area: 1 / 2 / 3 / 3;
+}
+
+.list .amount,
+.links {
+  grid-column: 1 / -1;
+}
+
+#devices .amount {
+  grid-column: auto;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+#settings-form #alerts {
+  gap: 0;
+}
+
+#settings-form #alerts legend {
+  font: inherit;
+  font-weight: 600;
+}
+
+#alerts .check {
+  margin-top: 0;
+}
+
+.check input {
+  flex: none;
 }
 
 #code {
@@ -866,6 +899,14 @@ legend {
 .choices :focus-visible + span {
   outline: 3px solid var(--line);
   outline-offset: 2px;
+}
+
+#schedule-days {
+  grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr));
+}
+
+#idle-row input {
+  width: 6rem;
 }
 
 #minutes-row {

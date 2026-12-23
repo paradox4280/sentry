@@ -137,6 +137,8 @@ def save(change: SettingsChange) -> bool:
     }
     if change.screenshots not in (None, settings.server.screenshots):
         wanted['server']['screenshots'] = change.screenshots
+    if change.alerts is not None and set(change.alerts) != set(settings.bot.alerts):
+        wanted['bot']['alerts'] = change.alerts
 
     def write() -> None:
         if change.bot_token:

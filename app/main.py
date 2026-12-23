@@ -8,7 +8,7 @@ from app.api.app import app
 from app.bot.bot import run_bot
 from app.core.config import first_start, settings
 from app.core.log import setup_logging
-from app.services import autostart, sign_in
+from app.services import autostart, sign_in, watch
 from app.services import settings as settings_service
 from app.tray.app import start_tray
 
@@ -58,7 +58,8 @@ async def run() -> None:
 
     loop = asyncio.get_running_loop()
     settings_service.restart = stop_server
-    icon = start_tray(lambda: loop.call_soon_threadsafe(exit_app))
+    icon = start_tray(lambda: loop.call_soon_threadsafe(exit_app), loop)
+    watcher = asyncio.create_task(watch.run(icon))
     welcome = asyncio.create_task(open_settings_page(server)) if first_start else None
     bots = []
     turn = asyncio.Lock()
@@ -82,9 +83,10 @@ async def run() -> None:
     finally:
         # The icon's thread keeps the process alive until it is stopped.
         icon.stop()
+        watcher.cancel()
         if welcome:
             welcome.cancel()
-        await asyncio.gather(*bots, return_exceptions=True)
+        await asyncio.gather(watcher, *bots, return_exceptions=True)
 
 
 async def main() -> None:

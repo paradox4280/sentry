@@ -4,7 +4,7 @@ import os
 import secrets
 import sys
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import (
@@ -16,6 +16,8 @@ from pydantic_settings.sources import JsonConfigSettingsSource
 
 from app.core.log import setup_logging
 from app.core.ports import can_listen
+
+Alert = Literal['unlock', 'sign_in', 'disk', 'battery', 'schedule']
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,7 @@ class BotConfig(BaseModel):
     disable: bool = False
     allowed_users: list[int] = []
     notify_on_start: bool = True
+    alerts: list[Alert] = ['sign_in', 'disk', 'battery', 'schedule']
 
 
 class Settings(BaseSettings):

@@ -5,11 +5,13 @@ Sentry runs in the Windows system tray and lets you control your PC remotely, th
 ### Features
 
 - Lock, log off, reboot or shut down the PC, now or after a delay, cancel a scheduled shutdown, or put it to sleep
+- Shut down, reboot, sleep or lock again and again, for example every night once nobody uses the PC
 - Change the volume and press the media keys
 - See which apps use most of the CPU, and close one
 - See the screen, if you allow it on the PC first
 - See uptime, CPU, memory, disks, battery and whether the PC is locked
 - Telegram bot that only obeys the users you list, and asks before it shuts anything down
+- Telegram messages when a new device stays signed in, a disk is almost full, the battery is low or somebody unlocks the PC
 - Web dashboard for your phone or PC, with live CPU and memory charts and a countdown you can cancel
 - Settings page in the dashboard, with a QR code that connects your phone
 - HTTP API with API-key authentication, optional HTTPS and Swagger documentation
@@ -81,6 +83,7 @@ Use a long random `API_KEY`. You can leave `BOT_TOKEN` empty if the bot is disab
 | `bot.disable` | `true` runs the HTTP API without the bot |
 | `bot.allowed_users` | Telegram user IDs that may control the PC. Send the bot `/start` to see yours |
 | `bot.notify_on_start` | Sends the allowed users a message when Sentry comes online |
+| `bot.alerts` | What else the bot sends a message about: `schedule`, `sign_in`, `disk`, `battery` and `unlock`. All except `unlock` if you leave it out |
 
 Without HTTPS the API key crosses the network unencrypted, so do not open the port to the internet.
 
@@ -109,6 +112,14 @@ To see the screen from another device, choose **Settings** in the tray menu and 
 Sentry can put the PC to sleep but not wake it up, because it sleeps too.
 
 The dashboard only knows about shutdowns and reboots that were scheduled and cancelled with Sentry since it was last started.
+
+#### Schedules
+
+Add them in the settings. Before a scheduled shutdown, reboot or sleep there is a warning of 5 minutes on the PC and in Telegram, and you can cancel it on the dashboard, in the tray menu or with `/cancel`.
+
+- **Wait until nobody is using the PC** starts the 5 minutes only when nobody has pressed a key, moved the mouse or watched a film for as long as you choose. If somebody comes back in that time, it waits again. While it waits, you can still cancel it in the tray menu or with `/cancel`. After 6 hours it gives up until the next time.
+- **Skip** leaves out the next time only.
+- A time at which the PC was off or asleep is not made up. A schedule that waits goes on waiting if Sentry restarts, but not if the PC does.
 
 ### Telegram bot
 
@@ -148,6 +159,8 @@ curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8443/api/shut
 | `GET /api/apps` | The apps that use most of the CPU |
 | `POST /api/apps/close` | Close an app: `{"name": "notepad++.exe"}`, or end it with `"force": true` |
 | `GET /api/screenshot` | Picture of the screen, if the settings allow it |
+| `GET /api/schedules`, `POST /api/schedules` | List the schedules, or add one: `{"action": "shutdown", "time": "01:00", "days": [0, 1, 2, 3, 4]}`. 0 is Monday |
+| `PUT /api/schedules/{id}`, `DELETE /api/schedules/{id}` | Change or remove a schedule |
 | `GET /api/settings`, `PUT /api/settings` | Show or change the settings. A change restarts Sentry |
 | `POST /api/key` | Make a new API key. The old one stops working at once, and all other devices are signed out |
 | `POST /api/connect` | QR code that signs in a phone |

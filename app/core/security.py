@@ -8,7 +8,7 @@ from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader
 
 from app.core.config import settings
-from app.services import devices, lockout
+from app.services import alerts, devices, lockout
 from app.services.devices import Device
 
 logger = logging.getLogger(__name__)
@@ -63,6 +63,7 @@ async def authenticate(
     logger.warning('Wrong API key from %s', address)
     if lockout.wrong_key(address, key):
         logger.warning('Too many wrong API keys from %s, so it has to wait', address)
+        alerts.report_wrong_keys(address)
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail='Invalid or missing API key',

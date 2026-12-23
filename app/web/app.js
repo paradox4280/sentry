@@ -24,15 +24,24 @@ const ALMOST_FULL = 90; // percent
 const time = new Intl.DateTimeFormat([], { timeStyle: 'short' });
 const seconds = new Intl.DateTimeFormat([], { timeStyle: 'medium' });
 
+const UNSAVED = 'Unsaved work will be lost.';
 const POWER = {
-  shutdown: { ask: 'Shut down', state: 'Shutting down', cancel: 'Cancel shutdown' },
-  reboot: { ask: 'Reboot', state: 'Rebooting', cancel: 'Cancel reboot' },
+  shutdown: {
+    ask: 'Shut down',
+    state: 'Shutting down',
+    cancel: 'Cancel shutdown',
+    over: 'Shut down',
+  },
+  reboot: { ask: 'Reboot', state: 'Rebooting', cancel: 'Cancel reboot', over: 'Rebooting' },
   logoff: { ask: 'Log off', state: 'Logging off', isAtOnce: true },
   sleep: {
-    ask: 'Put to sleep',
+    ask: 'Sleep',
     title: (name) => `Put ${name} to sleep?`,
     warning: 'Sentry cannot wake it up again.',
     isAtOnce: true,
+    state: 'Going to sleep',
+    cancel: 'Cancel sleep',
+    over: 'Asleep',
   },
 };
 
@@ -225,13 +234,13 @@ function showGuard() {
   if (scheduled) {
     elsewhere = false;
     const left = scheduled.seconds_left; // 0 while Windows is closing everything
-    const { state, cancel } = POWER[scheduled.action];
+    const { state, cancel, warning = UNSAVED } = POWER[scheduled.action];
     // Keep the end steady: every answer rounds the time left a little differently.
     const end = seen + left * 1000;
     if (due === null || (left && Math.abs(due - end) > 1500)) due = end;
     setGuard({
       title: left ? `${state} at ${time.format(due)}` : state,
-      detail: left ? 'Unsaved work will be lost.' : '',
+      detail: left ? warning : '',
       locked: locked !== false,
       counting: true,
       cancel: left ? cancel : '',
@@ -265,9 +274,9 @@ function showAway(reason = '') {
   let detail = status ? `Last seen at ${time.format(seen)}. ` : '';
   // It only surely happened if the PC still answered just before it.
   if (action && due - seen < PATIENCE && Date.now() > due - POLL) {
-    title = action === 'reboot' ? 'Rebooting' : 'Shut down';
+    title = POWER[action].over;
   } else if (action) {
-    detail += `A ${action} was set for ${time.format(due)}. `;
+    detail += `${POWER[action].ask} was set for ${time.format(due)}. `;
   }
   // It still answers for a moment, but not for long.
   if (seen - sentToSleep < PATIENCE) title = 'Asleep';
@@ -344,7 +353,7 @@ function describeChoice(action) {
 
 function askPower(action, button) {
   const dialog = $('confirm');
-  const { ask, title, warning = 'Unsaved work will be lost.', isAtOnce = false } = POWER[action];
+  const { ask, title, warning = UNSAVED, isAtOnce = false } = POWER[action];
   $('confirm-title').textContent = title?.(status.hostname) ?? `${ask} ${status.hostname}?`;
   $('confirm-warning').textContent = warning;
   $('when').hidden = isAtOnce;
