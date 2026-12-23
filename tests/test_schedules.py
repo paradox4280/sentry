@@ -4,7 +4,6 @@ import math
 import os
 import subprocess
 import sys
-
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
