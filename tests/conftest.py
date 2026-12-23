@@ -29,7 +29,6 @@ def own_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(lockout, '_clients', {})
     monkeypatch.setattr(schedules, '_schedules', None)
     monkeypatch.setattr(schedules, '_runs', {})
-    monkeypatch.setattr(schedules, '_last', {})
     monkeypatch.setattr(schedules, '_turn', asyncio.Lock())
     alerts._messages.clear()
     for name in ('_was_locked', '_battery_is_low', '_next_slow_look', '_quiet_until'):

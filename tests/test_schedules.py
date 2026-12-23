@@ -221,6 +221,95 @@ def test_cancelling_after_coming_back_lasts_until_the_next_day(pc):
     assert cancel() == 'No scheduled shutdown to cancel'
 
 
+@pytest.fixture
+def restart(monkeypatch):
+    """Start Sentry again, which then only knows what is in its files."""
+
+    def restart():
+        monkeypatch.setattr(schedules, '_schedules', None)
+        monkeypatch.setattr(schedules, '_runs', {})
+        monkeypatch.setattr(SystemControl, '_scheduled', None)
+
+    return restart
+
+
+@pytest.mark.parametrize('how', ['cancel', 'skip', 'cancel sleep'])
+def test_what_was_cancelled_does_not_come_back_after_a_restart(pc, restart, how):
+    schedule = add(action='sleep' if how == 'cancel sleep' else 'shutdown')
+    pc.at('13:56')
+    if how == 'skip':
+        change = ScheduleChange(**schedule.model_dump(), skip_next=True)
+        asyncio.run(schedules.change(schedule.id, change))
+    else:
+        cancel()
+    done = len(pc.done)
+
+    restart()
+
+    pc.at('13:50', day=22)
+    assert len(pc.done) == done
+    pc.at('14:30', day=22)
+    assert len(pc.done) == done + 1
+
+
+@pytest.mark.parametrize('was_counting', [False, True])
+def test_waiting_goes_on_after_a_restart(pc, restart, was_counting):
+    add(idle_minutes=30)
+    if not was_counting:
+        pc.at('13:50').touch()
+    pc.at('14:02').touch()  # stops the countdown, if there is one
+    pc.at('14:03')
+    done = len(pc.done)
+
+    restart()
+
+    pc.at('15:00')
+    assert pc.done[done:] == [('14:32', SHUTDOWN)]
+
+
+def test_skipping_right_after_a_restart(pc, restart):
+    schedule = add(idle_minutes=30)
+    pc.at('13:50').touch()
+    pc.at('14:05')
+    restart()
+
+    change = ScheduleChange(**schedule.model_dump(), skip_next=True)
+    changed = asyncio.run(schedules.change(schedule.id, change))
+
+    assert changed.skip is None  # only stops the one that waits
+    pc.at('20:00')
+    assert pc.done == []
+
+
+def test_a_pc_that_was_shut_down_does_not_shut_down_again(pc, restart):
+    add(idle_minutes=30)
+    pc.at('14:05')
+    assert pc.done == [('14:00', SHUTDOWN)]
+
+    pc.now += timedelta(minutes=20)  # somebody starts it again
+    restart()
+
+    pc.at('20:30')
+    assert len(pc.done) == 1
+
+
+def test_sleep_after_a_restart_during_the_countdown(pc, restart):
+    add(action='sleep')
+    pc.at('13:57')
+    restart()
+    pc.at('13:58')
+    assert SystemControl.scheduled().seconds_left == 120
+    pc.at('14:01')
+    assert pc.done == [('14:00', 'sleep')]
+
+    # Too late, so this time is left out.
+    pc.at('13:57', day=22)
+    pc.now += timedelta(minutes=10)
+    restart()
+    pc.at('20:00', day=22)
+    assert len(pc.done) == 1
+
+
 @pytest.mark.parametrize('stop', ['remove', 'cancel'])
 def test_stopping_a_schedule_just_when_it_starts(pc, monkeypatch, stop):
     schedule = add()
@@ -263,10 +352,9 @@ def starts(time, now, action='shutdown'):
         now += timedelta(seconds=10)
         due = schedules._due(schedule, now.astimezone())
         if due:
-            schedules._last['1'] = due
+            schedule.last = due
             left = round((due - now).total_seconds())
             found.append(f'{now.astimezone():%H:%M} {left}')
-    schedules._last.clear()
     return found
 
 spring = datetime(2026, 3, 8, 4, tzinfo=UTC)  # the evening before

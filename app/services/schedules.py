@@ -32,6 +32,9 @@ class Schedule(BaseModel):
     days: set[int]
     idle_minutes: int | None
     skip: date | None = None  # the day that is left out
+    # What has to survive a restart of Sentry:
+    last: datetime | None = None  # the time it was last due
+    is_open: bool = False  # whether what was due then is still to be done
 
 
 @dataclass
@@ -46,7 +49,6 @@ class Run:
 
 _schedules: list[Schedule] | None = None
 _runs: dict[str, Run] = {}
-_last: dict[str, datetime] = {}  # the time each schedule was last due
 # Whoever stops a schedule has to know what it has started.
 _turn = asyncio.Lock()
 
@@ -55,6 +57,9 @@ def all_schedules() -> list[Schedule]:
     global _schedules
     if _schedules is None:
         _schedules = files.load(FILE, Schedule)
+        for schedule in _schedules:
+            if schedule.is_open and schedule.last:
+                _runs[schedule.id] = Run(schedule.last)
     return _schedules
 
 
@@ -75,7 +80,7 @@ def _next(schedule: Schedule, after: datetime) -> datetime:
 def _upcoming(schedule: Schedule) -> datetime:
     # A time that was cancelled can still lie ahead, but nothing happens then.
     now = _now()
-    return _next(schedule, max(now, _last.get(schedule.id, now)))
+    return _next(schedule, max(now, schedule.last or now))
 
 
 def view(schedule: Schedule) -> ScheduleView:
@@ -95,6 +100,7 @@ def _next_is_left_out(schedule: Schedule) -> bool:
 
 async def _stop(schedule_id: str) -> bool:
     """Stop a schedule that runs now. Returns whether there was one."""
+    all_schedules()  # This also reads what was running before a restart.
     run = _runs.pop(schedule_id, None)
     if run and _is_counting(run):
         await SystemControl.cancel()
@@ -117,10 +123,14 @@ async def cancel() -> str | dict[str, Any]:
     """Cancel what is planned, also what waits until nobody uses the PC."""
     async with _turn:
         action = waiting()
-        for schedule_id, run in list(_runs.items()):
-            if run.began is None:
-                del _runs[schedule_id]
         result = await SystemControl.cancel()
+        stopped = [id for id, run in _runs.items() if not _is_counting(run)]
+        for schedule in all_schedules():
+            if schedule.id in stopped:
+                del _runs[schedule.id]
+                schedule.is_open = False
+        if stopped:
+            files.save(FILE, all_schedules())
         if action and result == NOTHING_TO_CANCEL:
             return f'Scheduled {action} cancelled ✅'
         return result
@@ -147,16 +157,18 @@ async def _change(schedule_id: str, change: ScheduleChange) -> Schedule | None:
         # Leaving out what was about to happen does not leave out the time after it.
         change = change.model_copy(update={'skip_next': False})
     old = all_schedules()[ids.index(schedule_id)]
-    if old.time != change.time:
-        _last.pop(schedule_id, None)
-    new = _make(schedule_id, change)
+    last = old.last if old.time == change.time else None
+    new = _make(schedule_id, change, last)
     all_schedules()[ids.index(schedule_id)] = new
     files.save(FILE, all_schedules())
     return new
 
 
-def _make(schedule_id: str, change: ScheduleChange) -> Schedule:
-    schedule = Schedule(id=schedule_id, **change.model_dump(exclude={'skip_next'}))
+def _make(
+    schedule_id: str, change: ScheduleChange, last: datetime | None = None
+) -> Schedule:
+    values = change.model_dump(exclude={'skip_next'})
+    schedule = Schedule(id=schedule_id, last=last, **values)
     if change.skip_next:
         schedule.skip = _upcoming(schedule).date()
     return schedule
@@ -182,13 +194,24 @@ async def tick(notify: Callable[[str], None]) -> None:
 
 async def _tick(notify: Callable[[str], None]) -> None:
     now = _now()
-    for schedule in list(all_schedules()):
-        if schedule.id not in _runs and (due := _due(schedule, now)):
-            _last[schedule.id] = due
-            _runs[schedule.id] = Run(due)
-        if run := _runs.get(schedule.id):
-            if await _advance(schedule, run, now, notify):
-                del _runs[schedule.id]
+    is_changed = False
+    for schedule in all_schedules():
+        run = _runs.get(schedule.id)
+        if run is None and (due := _due(schedule, now)):
+            run = _runs[schedule.id] = Run(due)
+            schedule.last = due
+            is_changed = True
+        if run is None:
+            continue
+        is_over = await _advance(schedule, run, now, notify)
+        if is_over:
+            del _runs[schedule.id]
+        # Windows goes on with a shutdown by itself, but does not know about a sleep.
+        is_open = not is_over and (run.began is None or schedule.action == 'sleep')
+        is_changed = is_changed or schedule.is_open != is_open
+        schedule.is_open = is_open
+    if is_changed:
+        files.save(FILE, all_schedules())
 
 
 def _due(schedule: Schedule, now: datetime) -> datetime | None:
@@ -200,7 +223,7 @@ def _due(schedule: Schedule, now: datetime) -> datetime | None:
     else:
         due = _next(schedule, now - LATE)
         is_due = due <= now
-    return due if is_due and _last.get(schedule.id) != due else None
+    return due if is_due and schedule.last != due else None
 
 
 async def _advance(
@@ -236,6 +259,8 @@ async def _begin(
         if presence.idle_seconds() < schedule.idle_minutes * 60:
             return False
         ends = now + WARNING
+    elif schedule.action != 'lock' and now > run.due - LATE:
+        return True  # Sentry was restarted and it is too late now
 
     if schedule.action == 'lock':
         _log_failure(await SystemControl.lock())
