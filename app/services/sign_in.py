@@ -5,27 +5,38 @@ They are part of links, which can stay in a browser's history or a camera app.
 
 import secrets
 import time
+from dataclasses import dataclass
 
 from app.services.network import local_url
 
 LIFETIME = 300  # seconds
 
-_codes: dict[str, float] = {}  # code: when it stops working
+
+@dataclass
+class Code:
+    end: float  # when it stops working
+    # For a browser that moves to another address of Sentry and keeps what it has:
+    device: str | None = None  # the ID of a signed-in device
+    is_api_key: bool = False
 
 
-def create_code() -> str:
+_codes: dict[str, Code] = {}
+
+
+def create_code(device: str | None = None, is_api_key: bool = False) -> str:
     now = time.monotonic()
-    for code, end in list(_codes.items()):
-        if end <= now:
-            _codes.pop(code, None)
+    for text, code in list(_codes.items()):
+        if code.end <= now:
+            _codes.pop(text, None)
 
-    code = secrets.token_urlsafe(16)
-    _codes[code] = now + LIFETIME
-    return code
+    text = secrets.token_urlsafe(16)
+    _codes[text] = Code(now + LIFETIME, device, is_api_key)
+    return text
 
 
-def use_code(code: str) -> bool:
-    return _codes.pop(code, 0) > time.monotonic()
+def use_code(text: str) -> Code | None:
+    code = _codes.pop(text, None)
+    return code if code and code.end > time.monotonic() else None
 
 
 def forget_codes() -> None:

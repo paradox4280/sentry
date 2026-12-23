@@ -10,6 +10,7 @@ Sentry runs in the Windows system tray and lets you control your PC remotely, th
 - Web dashboard for your phone or PC, with live CPU and memory charts and a countdown you can cancel
 - Settings page in the dashboard, with a QR code that connects your phone
 - HTTP API with API-key authentication, optional HTTPS and Swagger documentation
+- Each signed-in device has its own key and can be signed out from any other. Wrong keys lead to a waiting time
 - Tray menu to open the dashboard and the log, check for updates and, in the `.exe`, start Sentry with Windows
 
 ### Requirements
@@ -34,7 +35,8 @@ When Sentry starts for the first time, it makes an API key and opens its setting
 - allow devices on your network to open Sentry, and change the port
 - connect a phone: scan the QR code with its camera, and it is signed in. A code works once, for 5 minutes
 - set up the Telegram bot, with a token from [@BotFather](https://t.me/BotFather)
-- make a new API key, which signs out all other devices, for example after you lost a phone
+- see which devices are signed in, and sign out one that you lost
+- make a new API key, which signs out all other devices
 
 To open the settings later, choose **Settings** in the tray menu. Sentry restarts itself to use what you saved. If it cannot start with that, it goes back to the old settings and tells you.
 
@@ -94,7 +96,9 @@ Choose **Open Dashboard** in the tray menu, which also signs you in. To connect 
 
 You can also open `http://<address of the PC>:<port>/` in any browser and sign in with your `API_KEY`. **Show Server Info** in the tray menu gives the address.
 
-With **Stay signed in on this device** the browser keeps the key until you sign out. Otherwise it forgets the key when you close the tab.
+With **Stay signed in on this device** the browser gets a key of its own, which works until you sign it out there or in the settings of another device. Otherwise the browser forgets the key when you close the tab.
+
+After 5 wrong keys a device has to wait a minute before it can try the API key again, and twice as long after each further wrong one, up to an hour. Devices that are signed in are not affected.
 
 The dashboard only knows about shutdowns and reboots that were scheduled and cancelled with Sentry since it was last started.
 
@@ -127,9 +131,12 @@ curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8443/api/shut
 | `POST /api/reboot`, `POST /api/shutdown` | Reboot, shut down (`timeout`, 2 by default) |
 | `POST /api/cancel` | Cancel a scheduled reboot or shutdown |
 | `GET /api/settings`, `PUT /api/settings` | Show or change the settings. A change restarts Sentry |
-| `POST /api/key` | Make a new API key. The old one stops working at once |
+| `POST /api/key` | Make a new API key. The old one stops working at once, and all other devices are signed out |
 | `POST /api/connect` | QR code that signs in a phone |
-| `POST /api/sign-in` | Get the API key for the code from a QR code (no key needed) |
+| `POST /api/sign-in` | Get a key for this device with the code from a QR code (no key needed) |
+| `POST /api/devices` | Get a key for this device |
+| `DELETE /api/devices/{id}` | Sign out a device. `GET /api/settings` has the IDs |
+| `POST /api/sign-out` | Sign out this device |
 
 The full documentation is at `/docs` on the running server.
 

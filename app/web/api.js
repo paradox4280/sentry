@@ -36,11 +36,25 @@ export function dropKey() {
   key = null;
 }
 
+/** Swap the API key for a key of this device, which can be signed out by itself. */
+export async function signInDevice(using) {
+  const stored = () => localStorage.getItem(KEY);
+  const before = [key, stored()];
+  const answer = await call('/api/devices', { method: 'POST', using });
+  if (key === before[0] && stored() === before[1]) {
+    keepKey(answer.key, true);
+  } else if (answer.key !== using) {
+    // Another tab was faster, or signed out. Nothing uses this key, so it must not stay.
+    await call('/api/sign-out', { method: 'POST', using: answer.key });
+  }
+}
+
 /** Make a new API key, which signs out every other device. */
 export async function changeKey() {
   const change = async () => {
     const answer = await call('/api/key', { method: 'POST' });
-    keepKey(answer.key, isRemembered());
+    // A signed-in device has its own key, which stays the same.
+    if (answer.key) keepKey(answer.key, isRemembered());
   };
   changing = change();
   try {

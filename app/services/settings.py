@@ -2,7 +2,6 @@
 
 import json
 import logging
-import os
 import secrets
 import tempfile
 from collections.abc import Callable
@@ -11,6 +10,7 @@ from pathlib import Path
 from dotenv import set_key
 
 from app.core.config import Settings, env_file, find_config, settings
+from app.core.files import replace
 from app.core.ports import BLOCKED_PORTS, can_listen
 from app.schemas.settings import SettingsChange
 from app.services.network import EVERYWHERE
@@ -41,17 +41,6 @@ def _read(*paths: Path) -> Backup:
     return {path: path.read_bytes() if path.is_file() else None for path in paths}
 
 
-def _replace(path: Path, content: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(f'{path.name}.new')
-    try:
-        new.write_bytes(content)
-        os.replace(new, path)  # never leaves half a file
-    except OSError:
-        new.unlink(missing_ok=True)
-        raise
-
-
 def _set_secret(name: str, value: str) -> None:
     path = env_file()
     with tempfile.TemporaryDirectory() as folder:
@@ -59,7 +48,7 @@ def _set_secret(name: str, value: str) -> None:
         copy = Path(folder, path.name)
         copy.write_bytes(path.read_bytes() if path.is_file() else b'')
         set_key(copy, name, value)
-        _replace(path, copy.read_bytes())
+        replace(path, copy.read_bytes())
 
 
 def _put_back(backup: Backup) -> None:
@@ -70,7 +59,7 @@ def _put_back(backup: Backup) -> None:
             if content is None:
                 path.unlink()
             else:
-                _replace(path, content)
+                replace(path, content)
         except OSError:
             logger.exception('Could not put back %s', path)
 
@@ -154,7 +143,7 @@ def save(change: SettingsChange) -> bool:
         config = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
         for section, values in wanted.items():
             config[section] = config.get(section, {}) | values
-        _replace(path, json.dumps(config, indent=4).encode() + b'\n')
+        replace(path, json.dumps(config, indent=4).encode() + b'\n')
 
     def is_done(new: Settings) -> bool:
         found = new.model_dump()
@@ -206,7 +195,7 @@ def undo() -> bool:
 
 
 def change_key() -> str:
-    """Replace the API key at once, which signs out every device."""
+    """Replace the API key at once."""
     key = secrets.token_urlsafe(24)
     _change(lambda: _set_secret('API_KEY', key), lambda new: new.API_KEY == key)
     settings.API_KEY = key

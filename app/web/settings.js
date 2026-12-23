@@ -12,6 +12,7 @@ const NETWORK = '0.0.0.0';
 
 const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat([], { timeStyle: 'short' });
+const day = new Intl.DateTimeFormat([], { dateStyle: 'medium' });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const form = $('settings-form');
@@ -46,9 +47,11 @@ export function closeSettings() {
   view = null;
   hideCode();
   $('new-key-question').close('');
-  for (const id of ['settings-problem', 'settings-result', 'connect-result', 'key-result']) {
+  for (const id of ['settings-problem', 'connect-result', 'devices-result', 'key-result']) {
     say(id, '');
   }
+  say('settings-result', '');
+  $('devices').hidden = true;
   $('settings-body').hidden = true;
 }
 
@@ -74,7 +77,8 @@ async function look() {
   } catch (error) {
     if (mine !== request) return;
     if (error instanceof RefusedKey) return onRefused();
-    if (!view) say('settings-problem', 'Sentry did not answer. This page keeps trying.');
+    const reason = error.status === 429 ? error.message : 'Sentry did not answer.';
+    if (!view) say('settings-problem', `${reason} This page keeps trying.`);
   }
   if (!document.hidden) timer = setTimeout(look, LOOK);
 }
@@ -84,6 +88,7 @@ async function look() {
 /** Show an answer, but leave the fields alone that were edited. */
 function show(answer) {
   const old = view && fieldValues(view);
+  const known = view?.devices.map((device) => device.id);
   view = answer;
   const isOther = ![ONLY_THIS_PC, NETWORK].includes(answer.host);
   $('other-host').hidden = !isOther;
@@ -106,6 +111,7 @@ function show(answer) {
   $('not-encrypted').hidden = answer.https;
   say('settings-problem', answer.problem ?? '');
   showAddresses(answer);
+  showDevices(answer.devices, known);
   showChoices();
   $('settings-body').hidden = false;
 }
@@ -153,6 +159,66 @@ function showAddresses({ addresses, host }) {
     if (addresses.includes(chosen)) $('address').value = chosen;
   }
   $('address-row').hidden = addresses.length < 2;
+}
+
+/** @param {string[] | undefined} known the IDs of the devices that were shown before */
+function showDevices(devices, known) {
+  const added = known && devices.find((device) => !known.includes(device.id));
+  if (added && !$('code').hidden) {
+    hideCode();
+    say('connect-result', `Signed in: ${added.name}.`);
+  }
+
+  // The answer to signing out the last one stays in view.
+  $('devices-section').hidden = !devices.length && !$('devices-result').textContent;
+  const ids = devices.map((device) => device.id);
+  if (known && !$('devices').hidden && ids.join() === known.join()) {
+    for (const device of devices) say(`device-${device.id}`, describeUse(device));
+    return;
+  }
+  $('devices').hidden = false;
+  $('devices').replaceChildren(...devices.map(deviceItem));
+}
+
+function deviceItem(device) {
+  const item = document.createElement('li');
+  const name = document.createElement('strong');
+  const use = document.createElement('span');
+  name.textContent = device.name;
+  use.id = `device-${device.id}`;
+  use.className = 'amount';
+  use.textContent = describeUse(device);
+  item.append(name, use);
+  if (!device.is_this) {
+    const button = document.createElement('button');
+    button.textContent = 'Sign out';
+    button.setAttribute('aria-label', `Sign out ${device.name}, ${use.textContent}`);
+    button.addEventListener('click', () => removeDevice(device, button));
+    item.append(button);
+  }
+  return item;
+}
+
+function describeUse(device) {
+  if (device.is_this) return 'This device';
+  const days = Math.floor((Date.now() / 1000 - device.last_seen) / 86400);
+  if (days < 1) return 'Used in the last 24 hours';
+  return `Last used on ${day.format(device.last_seen * 1000)}`;
+}
+
+async function removeDevice(device, button) {
+  say('devices-result', '');
+  button.disabled = true;
+  try {
+    await call(`/api/devices/${device.id}`, { method: 'DELETE' });
+    if (view) say('devices-result', `Signed out: ${device.name}.`);
+  } catch (error) {
+    if (view) explain('devices-result', error);
+  }
+  // The end of a save shows the devices anyway.
+  if (view && !$('settings-fields').disabled) await look();
+  button.disabled = false;
+  keepFocus(button.isConnected ? button : $('devices-title'));
 }
 
 /** Show what belongs to the choices in the form. */
