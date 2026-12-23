@@ -6,6 +6,12 @@ from pathlib import Path
 LOG_FILE = Path.home() / '.sentry' / 'sentry.log'
 
 
+def is_worth_logging(record: logging.LogRecord) -> bool:
+    # An open dashboard asks for the status every few seconds.
+    _, method, _, _, status = record.args
+    return method != 'GET' or status >= 400
+
+
 def setup_logging() -> None:
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [
@@ -25,3 +31,4 @@ def setup_logging() -> None:
     )
     # At INFO httpx logs request URLs, which contain the bot token.
     logging.getLogger('httpx').setLevel(logging.WARNING)
+    logging.getLogger('uvicorn.access').addFilter(is_worth_logging)

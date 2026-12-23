@@ -8,6 +8,7 @@ import psutil
 import pytest
 
 from app.core import log
+from app.services import system
 from app.services.errors import SystemCommandError, ensure_success
 from app.services.status import get_status
 from app.services.system import SystemControl
@@ -64,6 +65,58 @@ def test_lock_does_not_use_the_shell(commands, monkeypatch):
     assert commands[-1] == (['rundll32.exe', 'user32.dll,LockWorkStation'], False)
 
 
+def test_schedule_is_remembered_until_it_is_cancelled(commands, monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(system.time, 'monotonic', lambda: now)
+    assert SystemControl.scheduled() is None
+
+    asyncio.run(SystemControl.shutdown(600))
+    now += 100.5
+    scheduled = SystemControl.scheduled()
+    assert (scheduled.action, scheduled.delay) == ('shutdown', 600)
+    assert scheduled.seconds_left == 500
+
+    asyncio.run(SystemControl.cancel())
+    assert SystemControl.scheduled() is None
+
+    asyncio.run(SystemControl.reboot(60))
+    assert SystemControl.scheduled().action == 'reboot'
+
+
+def test_schedule_outlasts_the_time_windows_needs_to_close(commands, monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(system.time, 'monotonic', lambda: now)
+    asyncio.run(SystemControl.reboot(2))
+
+    now += 10
+    assert SystemControl.scheduled().seconds_left == 0
+
+    # Still running, so it did not happen: someone cancelled it without Sentry.
+    now += 60
+    assert SystemControl.scheduled() is None
+
+
+@pytest.mark.parametrize(
+    ('action', 'code', 'kept'),
+    [('cancel', 1116, False), ('cancel', 5, True), ('reboot', 1190, True)],
+)
+def test_schedule_after_a_failed_command(action, code, kept, commands, monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    asyncio.run(SystemControl.shutdown(600))
+
+    async def fail(cmd, timeout=10, shell=False):
+        return {'code': code, 'out': '', 'err': ''}
+
+    monkeypatch.setattr(SystemControl, 'run', fail)
+    asyncio.run(getattr(SystemControl, action)())
+
+    scheduled = SystemControl.scheduled()
+    assert (scheduled is not None) is kept
+    assert not kept or scheduled.action == 'shutdown'
+
+
 def test_permission_error_is_reported_as_such(monkeypatch):
     async def denied(*args, **kwargs):
         raise PermissionError(13, 'Access is denied')
@@ -108,6 +161,17 @@ def test_status_skips_unreadable_drives(commands, monkeypatch):
 
     assert [disk.mount for disk in status.disks] == ['C:\\']
     assert status.battery is None
+    assert status.scheduled is None
+
+
+def test_status_tells_about_a_scheduled_shutdown(commands, monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    asyncio.run(SystemControl.shutdown(600))
+
+    scheduled = asyncio.run(get_status()).scheduled
+
+    assert (scheduled.action, scheduled.delay) == ('shutdown', 600)
+    assert 590 <= scheduled.seconds_left <= 600
 
 
 def running(*names):
@@ -162,14 +226,20 @@ def test_logging_without_a_console(tmp_path, monkeypatch):
         log.setup_logging()
         logging.getLogger('app.test').info('hello')
         logging.getLogger('httpx').info('https://api.telegram.org/botSECRET')
+        access = logging.getLogger('uvicorn.access')
+        for method, path in (('GET', '/polled'), ('POST', '/pressed')):
+            access.info('%s "%s %s HTTP/%s" %d', '127.0.0.1', method, path, '1.1', 200)
 
         assert len(root.handlers) == 1
         text = log_file.read_text(encoding='utf-8')
         assert 'hello' in text
         assert 'SECRET' not in text
+        assert '/pressed' in text
+        assert '/polled' not in text
     finally:
         for handler in root.handlers:
             handler.close()
         root.handlers = handlers
         root.setLevel(level)
         logging.getLogger('httpx').setLevel(httpx_level)
+        logging.getLogger('uvicorn.access').removeFilter(log.is_worth_logging)

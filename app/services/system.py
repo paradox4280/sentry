@@ -1,14 +1,19 @@
 import asyncio
+import math
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from typing import Any
 
 import psutil
 
+from app.schemas.system import Scheduled
+
 CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 MAX_DELAY = 86400  # seconds
+CLOSING_TIME = 60  # seconds Windows may need to close everything after the delay
 
 
 def _unsupported() -> dict[str, Any]:
@@ -16,6 +21,10 @@ def _unsupported() -> dict[str, Any]:
 
 
 class SystemControl:
+    # Windows does not tell when a shutdown is due, so remember the ones made here:
+    # action, delay and the time it is due.
+    _scheduled: tuple[str, int, float] | None = None
+
     @staticmethod
     async def run(
         cmd: Sequence[str] | str,
@@ -121,11 +130,36 @@ class SystemControl:
 
     @staticmethod
     async def reboot(timeout: int = 2) -> str | dict[str, Any]:
-        return await SystemControl._shutdown(['/r', '/t', str(timeout)], 'Reboot 🔄')
+        result = await SystemControl._shutdown(['/r', '/t', str(timeout)], 'Reboot 🔄')
+        if isinstance(result, str):
+            SystemControl._remember('reboot', timeout)
+        return result
 
     @staticmethod
     async def shutdown(timeout: int = 2) -> str | dict[str, Any]:
-        return await SystemControl._shutdown(['/s', '/t', str(timeout)], 'Shutdown 💥')
+        result = await SystemControl._shutdown(
+            ['/s', '/t', str(timeout)], 'Shutdown 💥'
+        )
+        if isinstance(result, str):
+            SystemControl._remember('shutdown', timeout)
+        return result
+
+    @staticmethod
+    def _remember(action: str, delay: int) -> None:
+        SystemControl._scheduled = (action, delay, time.monotonic() + delay)
+
+    @staticmethod
+    def scheduled() -> Scheduled | None:
+        if SystemControl._scheduled is None:
+            return None
+
+        action, delay, due = SystemControl._scheduled
+        left = due - time.monotonic()
+        if left <= -CLOSING_TIME:
+            return None
+        return Scheduled(
+            action=action, delay=delay, seconds_left=max(0, math.ceil(left))
+        )
 
     @staticmethod
     async def log_off() -> str | dict[str, Any]:
@@ -136,5 +170,7 @@ class SystemControl:
         result = await SystemControl._shutdown('/a', 'Scheduled shutdown cancelled ✅')
 
         if isinstance(result, dict) and result['code'] == 1116:
-            return 'No scheduled shutdown to cancel'
+            result = 'No scheduled shutdown to cancel'
+        if isinstance(result, str):
+            SystemControl._scheduled = None
         return result

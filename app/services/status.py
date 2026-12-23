@@ -52,6 +52,7 @@ def _collect(locked: bool | None) -> SystemStatus:
         disks=_disks(),
         battery=_battery(),
         locked=locked,
+        scheduled=SystemControl.scheduled(),
     )
 
 

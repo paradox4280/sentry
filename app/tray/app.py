@@ -23,6 +23,20 @@ def resource_path(relative_path: str) -> str:
     return os.path.join(os.path.abspath('.'), relative_path)
 
 
+def server_url(host: str) -> str:
+    if ':' in host:
+        host = f'[{host}]'
+    scheme = 'https' if settings.server.ssl_certfile else 'http'
+    return f'{scheme}://{host}:{settings.server.port}'
+
+
+def open_dashboard(icon: Icon) -> None:
+    host = settings.server.host
+    # These mean every address of the PC, which is not a place a browser can go.
+    host = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(host, host)
+    webbrowser.open(f'{server_url(host)}/')
+
+
 def lan_address() -> str:
     if settings.server.host != '0.0.0.0':
         return settings.server.host
@@ -37,11 +51,7 @@ def lan_address() -> str:
 
 
 def show_server_info(icon: Icon) -> None:
-    scheme = 'https' if settings.server.ssl_certfile else 'http'
-    icon.notify(
-        f'Running at: {scheme}://{lan_address()}:{settings.server.port}',
-        'Server Information',
-    )
+    icon.notify(f'Running at: {server_url(lan_address())}', 'Server Information')
 
 
 def open_log(icon: Icon) -> None:
@@ -82,6 +92,7 @@ def start_tray(on_exit: Callable[[], None]) -> Icon:
     menu = Menu(
         MenuItem(f'Sentry {__version__}', None, enabled=False),
         Menu.SEPARATOR,
+        MenuItem('Open Dashboard', open_dashboard, default=True),
         MenuItem('Show Server Info', show_server_info),
         MenuItem('Open Log', open_log),
         MenuItem(

@@ -56,6 +56,16 @@ def wait_for_health(process: subprocess.Popen, port: int) -> dict:
     raise RuntimeError(f'no answer from {url} after {TIMEOUT} s')
 
 
+def dashboard_problem(port: int) -> str | None:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for name in ('', 'app.js', 'style.css'):
+        try:
+            opener.open(f'http://127.0.0.1:{port}/{name}', timeout=10).close()
+        except OSError as error:
+            return f'the dashboard file /{name} is missing: {error}'
+    return None
+
+
 def stop(process: subprocess.Popen) -> None:
     # A onefile app runs as a child of the process we started, so stop the tree.
     if sys.platform == 'win32':
@@ -90,6 +100,8 @@ def smoke_test(exe: Path, version: str | None) -> str | None:
                 raise RuntimeError(
                     f'expected version {version}, got {health.get("version")}'
                 )
+            if problem := dashboard_problem(port):
+                raise RuntimeError(problem)
         except RuntimeError as error:
             stop(process)
             return f'{error}\n--- sentry.log ---\n{log_tail(folder)}'
