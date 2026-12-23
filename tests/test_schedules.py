@@ -1,9 +1,11 @@
 import asyncio
 import json
+import math
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta
+
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,6 +27,7 @@ class PC:
     def __init__(self):
         self.now = datetime(2026, 12, 21, 12)  # a Monday
         self.last_touch = self.now
+        self.session_start = self.now
         self.done = []
         self.notices = []
         self.reports = []
@@ -87,6 +90,7 @@ def pc(monkeypatch) -> PC:
     monkeypatch.setattr(
         presence, 'idle_seconds', lambda: (pc.now - pc.last_touch).total_seconds()
     )
+    monkeypatch.setattr(presence, 'session_start', lambda: pc.session_start.timestamp())
     monkeypatch.setattr(alerts, 'report', lambda kind, text: pc.reports.append(text))
     return pc
 
@@ -291,6 +295,48 @@ def test_a_pc_that_was_shut_down_does_not_shut_down_again(pc, restart):
 
     pc.at('20:30')
     assert len(pc.done) == 1
+
+
+def test_a_pc_that_somebody_restarted_does_not_go_on_waiting(pc, restart):
+    add(action='reboot', idle_minutes=30)
+    pc.at('13:50').touch()
+    pc.at('14:05')
+    assert schedules.waiting() == 'reboot'
+
+    pc.now += timedelta(minutes=2)
+    pc.session_start = pc.last_touch = pc.now
+    restart()
+
+    pc.at('20:30')
+    assert pc.done == []
+    pc.at('14:01', day=22)
+    assert len(pc.done) == 1
+
+
+def test_a_clock_that_was_wrong(pc, restart):
+    schedule = add(idle_minutes=30)
+    pc.now += timedelta(days=5)
+    pc.at('13:59', day=26).touch()
+    pc.at('14:10', day=26)
+    assert schedules.waiting() == 'shutdown'
+
+    # The clock is set right.
+    pc.now = pc.last_touch = datetime(2026, 12, 22, 9)
+    restart()
+
+    pc.at('12:00', day=22)
+    assert pc.done == []
+    schedule = schedules.all_schedules()[0]
+    assert schedules.view(schedule).next_day == date(2026, 12, 22)
+    pc.at('14:01', day=22)
+    assert pc.done == [('14:00', SHUTDOWN)]
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='asks Windows')
+def test_the_session_started_in_the_past():
+    # A CI machine may have no session.
+    start = presence.session_start()
+    assert start == math.inf or 0 < start < datetime.now().timestamp()
 
 
 def test_sleep_after_a_restart_during_the_countdown(pc, restart):

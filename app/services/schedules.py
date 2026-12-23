@@ -57,10 +57,20 @@ def all_schedules() -> list[Schedule]:
     global _schedules
     if _schedules is None:
         _schedules = files.load(FILE, Schedule)
-        for schedule in _schedules:
-            if schedule.is_open and schedule.last:
-                _runs[schedule.id] = Run(schedule.last)
+        if any(schedule.is_open for schedule in _schedules):
+            _go_on(_schedules)
     return _schedules
+
+
+def _go_on(found: list[Schedule]) -> None:
+    """Go on with what was waiting when Sentry stopped."""
+    start = presence.session_start()
+    for schedule in found:
+        # A PC that was switched off in between must not be shut down once more.
+        if schedule.is_open and schedule.last and schedule.last.timestamp() >= start:
+            _runs[schedule.id] = Run(schedule.last)
+        else:
+            schedule.is_open = False
 
 
 def _now() -> datetime:
@@ -78,9 +88,11 @@ def _next(schedule: Schedule, after: datetime) -> datetime:
 
 
 def _upcoming(schedule: Schedule) -> datetime:
-    # A time that was cancelled can still lie ahead, but nothing happens then.
     now = _now()
-    return _next(schedule, max(now, schedule.last or now))
+    last = schedule.last or now
+    # A time that was cancelled can still lie ahead, but nothing happens then. One that
+    # is further ahead comes from a wrong clock.
+    return _next(schedule, max(now, last) if last <= now + WARNING else now)
 
 
 def view(schedule: Schedule) -> ScheduleView:
@@ -254,7 +266,7 @@ async def _begin(
 ) -> bool:
     ends = run.due
     if schedule.idle_minutes:
-        if now > run.due + WAITING:
+        if not run.due <= now <= run.due + WAITING:
             return True
         if presence.idle_seconds() < schedule.idle_minutes * 60:
             return False

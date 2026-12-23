@@ -119,7 +119,7 @@ Add them in the settings. Before a scheduled shutdown, reboot or sleep there is 
 
 - **Wait until nobody is using the PC** starts the 5 minutes only when nobody has pressed a key, moved the mouse or watched a film for as long as you choose. If somebody comes back in that time, it waits again. While it waits, you can still cancel it in the tray menu or with `/cancel`. After 6 hours it gives up until the next time.
 - **Skip** leaves out the next time only.
-- A time at which the PC was off or asleep is not made up.
+- A time at which the PC was off or asleep is not made up. A schedule that waits goes on waiting if Sentry restarts, but not if the PC does.
 
 ### Telegram bot
 
