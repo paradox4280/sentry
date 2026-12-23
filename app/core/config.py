@@ -1,4 +1,7 @@
+import json
 import logging
+import os
+import secrets
 import sys
 from pathlib import Path
 from typing import Self
@@ -12,6 +15,7 @@ from pydantic_settings import (
 from pydantic_settings.sources import JsonConfigSettingsSource
 
 from app.core.log import setup_logging
+from app.core.ports import can_listen
 
 logger = logging.getLogger(__name__)
 
@@ -94,14 +98,45 @@ class Settings(BaseSettings):
         )
 
 
-def load_settings() -> Settings:
+def env_file() -> Path:
+    return Path(Settings.model_config['env_file'])
+
+
+def is_first_start() -> bool:
+    return not (
+        env_file().is_file()
+        or find_config('config.json').is_file()
+        or any(name.upper() == 'API_KEY' for name in os.environ)
+    )
+
+
+def create_settings() -> None:
+    """Write what Sentry needs to start. The rest can be set in the dashboard."""
+    env_file().parent.mkdir(parents=True, exist_ok=True)
+    key = secrets.token_urlsafe(24)
+    env_file().write_text(f'API_KEY={key}\nBOT_TOKEN=\n', encoding='utf-8')
+
+    server = ServerConfig()
+    # Without the page that opens now, nobody could tell why Sentry does not start.
+    ports = range(server.port, server.port + 100)
+    port = next((port for port in ports if can_listen(server.host, port)), server.port)
+    config = {'server': {'port': port}, 'bot': {'disable': True}}
+    find_config('config.json').write_text(
+        json.dumps(config, indent=4) + '\n', encoding='utf-8'
+    )
+
+
+def load_settings(first_start: bool = False) -> Settings:
     try:
+        if first_start:
+            create_settings()
         return Settings()
-    except ValueError:
+    except OSError, ValueError:
         # This runs on import, before main() sets up the log.
         setup_logging()
         logger.exception('Could not read the settings')
         raise
 
 
-settings = load_settings()
+first_start = is_first_start()
+settings = load_settings(first_start)

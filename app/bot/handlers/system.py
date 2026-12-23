@@ -110,8 +110,8 @@ async def help_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if user_id not in settings.bot.allowed_users:
         msg = (
             f'Your Telegram user ID is <code>{user_id}</code>.\n'
-            'It must be added to <code>allowed_users</code> in '
-            '<code>config.json</code>.'
+            'To use this bot, add the ID in Sentry’s settings on the PC: choose '
+            '<b>Settings</b> in the tray menu.'
         )
     else:
         msg = '<b>Available Commands</b>:\n' + '\n'.join(

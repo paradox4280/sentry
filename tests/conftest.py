@@ -1,4 +1,6 @@
+import copy
 import os
+from pathlib import Path
 
 import psutil
 import pytest
@@ -6,6 +8,24 @@ import pytest
 # app.core.config reads its settings on import, so these must be set first.
 os.environ['API_KEY'] = 'test-api-key'
 os.environ['BOT_TOKEN'] = '123:test-token'
+
+
+@pytest.fixture(autouse=True)
+def own_settings(tmp_path, monkeypatch):
+    # No test may touch the settings of the person who runs it.
+    from app.core.config import Settings, settings
+    from app.services import devices, lockout
+    from app.services import settings as service
+
+    home = tmp_path / 'home'
+    monkeypatch.setattr(Path, 'home', lambda: home)
+    monkeypatch.setitem(Settings.model_config, 'env_file', home / '.sentry' / '.env')
+    for name in Settings.model_fields:
+        monkeypatch.setattr(settings, name, copy.deepcopy(getattr(settings, name)))
+    for name in ('problem', 'restart', '_next', '_before'):
+        monkeypatch.setattr(service, name, None)
+    monkeypatch.setattr(devices, '_devices', None)
+    monkeypatch.setattr(lockout, '_clients', {})
 
 
 @pytest.fixture(autouse=True)

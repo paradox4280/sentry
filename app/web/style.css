@@ -53,6 +53,7 @@ body {
 
 h1,
 h2,
+h3,
 p,
 ul,
 fieldset {
@@ -63,13 +64,17 @@ fieldset {
 
 h1,
 h2,
+h3,
+#settings-form legend,
 #state {
   font-family: var(--figures);
   font-weight: 600;
   line-height: 1.2;
 }
 
-h2 {
+h2,
+h3,
+#settings-form legend {
   font-size: 1.25rem;
 }
 
@@ -155,7 +160,8 @@ button.quiet {
   font-weight: 600;
 }
 
-input:not([type='checkbox'], [type='radio']) {
+input:not([type='checkbox'], [type='radio']),
+select {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   border: 1.5px solid var(--line);
@@ -189,6 +195,7 @@ input:not([type='checkbox'], [type='radio']) {
 }
 
 .error:empty,
+.result:empty,
 #notice:empty,
 #state-detail:empty {
   display: none;
@@ -198,7 +205,8 @@ input:not([type='checkbox'], [type='radio']) {
 
 header,
 #guard,
-#activity {
+#activity,
+#settings-page {
   padding: 1.25rem max(1.25rem, env(safe-area-inset-left));
 }
 
@@ -219,9 +227,15 @@ header h1 {
   color: var(--ink-soft);
 }
 
-#sign-out {
-  min-height: 0;
+nav {
+  display: flex;
+  gap: 1.25rem;
   white-space: nowrap;
+}
+
+nav > * {
+  min-height: 0;
+  padding-block: 0.5rem;
 }
 
 #guard {
@@ -240,6 +254,12 @@ header h1 {
 
 #activity > * {
   min-width: 0;
+}
+
+@media (max-width: 55.99rem) {
+  .in-settings #guard {
+    display: none;
+  }
 }
 
 @media (min-width: 56rem) {
@@ -278,7 +298,8 @@ header h1 {
     overflow-y: auto;
   }
 
-  #activity {
+  #activity,
+  #settings-page {
     max-width: 56rem;
     padding: 2.5rem 3rem;
     align-content: start;
@@ -574,6 +595,128 @@ footer {
   justify-content: space-between;
   gap: 0.5rem 1.5rem;
   color: var(--ink-soft);
+}
+
+/* Settings */
+
+#settings-page {
+  padding-block: 1.75rem 3rem;
+}
+
+#settings-page h2 {
+  font-size: 1.75rem;
+}
+
+#settings-title:focus,
+#devices-title:focus {
+  outline: none;
+}
+
+#settings-problem {
+  max-width: 36rem;
+  margin-top: 0.75rem;
+}
+
+#settings-body {
+  display: grid;
+  gap: 2.75rem;
+  max-width: 36rem;
+  margin-top: 1.75rem;
+}
+
+#settings-body section,
+#connect,
+#settings-form fieldset {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 0.75rem;
+}
+
+#settings-form #settings-fields {
+  gap: 2.75rem;
+}
+
+#settings-fields > .result {
+  margin-top: -2rem;
+}
+
+#settings-form legend {
+  padding-bottom: 0.25rem;
+}
+
+.check + .check {
+  margin-top: -0.75rem;
+}
+
+.field {
+  display: grid;
+  width: 100%;
+  gap: 0.35rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input,
+.field select {
+  width: min(100%, 26rem);
+}
+
+.field #port {
+  width: 8rem;
+}
+
+.help {
+  color: var(--ink-soft);
+}
+
+.result {
+  font-weight: 600;
+}
+
+#devices {
+  display: grid;
+  width: 100%;
+  list-style: none;
+}
+
+#devices li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding-block: 0.6rem;
+  border-top: 1px solid var(--rule);
+}
+
+#devices button {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+#code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
+}
+
+/* Phones only read dark codes on a light background. */
+#qr {
+  width: min(100%, 15rem);
+  border: 1.5px solid var(--rule);
+  border-radius: 0.6rem;
+  background: #ffffff;
+  fill: #000000;
+  forced-color-adjust: none;
+  shape-rendering: crispEdges;
+}
+
+#code p {
+  display: grid;
+  max-width: 17rem;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
 }
 
 /* Asking before a shutdown */

@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 TIMEOUT = 60
+API_KEY = 'smoke-test-key'
 
 
 def free_port() -> int:
@@ -25,7 +26,7 @@ def write_settings(folder: Path, port: int) -> None:
         'server': {'host': '127.0.0.1', 'port': port},
         'bot': {'disable': True},
     }
-    (folder / '.env').write_text('API_KEY=smoke-test-key\n', encoding='utf-8')
+    (folder / '.env').write_text(f'API_KEY={API_KEY}\n', encoding='utf-8')
     (folder / 'config.json').write_text(json.dumps(config), encoding='utf-8')
 
 
@@ -58,11 +59,12 @@ def wait_for_health(process: subprocess.Popen, port: int) -> dict:
 
 def dashboard_problem(port: int) -> str | None:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    for name in ('', 'app.js', 'style.css'):
+    opener.addheaders = [('X-API-Key', API_KEY)]
+    for name in ('', 'app.js', 'settings.js', 'style.css', 'api/settings'):
         try:
             opener.open(f'http://127.0.0.1:{port}/{name}', timeout=10).close()
         except OSError as error:
-            return f'the dashboard file /{name} is missing: {error}'
+            return f'the dashboard needs /{name}, but: {error}'
     return None
 
 
