@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sys
 import threading
@@ -6,7 +7,8 @@ import httpx
 import pytest
 
 from app.core.config import settings
-from app.services import autostart, updates
+from app.services import autostart, network, sign_in, updates
+from app.services.system import SystemControl
 from app.tray import app as tray
 
 
@@ -17,6 +19,7 @@ class FakeIcon:
         self.visible = False
         self.stopped = False
         self.notified = threading.Event()
+        self.menu_updated = threading.Event()
 
     def run_detached(self, setup=None):
         # The real icon also becomes ready on its own thread, a little later.
@@ -29,10 +32,13 @@ class FakeIcon:
     def stop(self):
         self.stopped = True
 
+    def update_menu(self):
+        self.menu_updated.set()
 
-def start(monkeypatch, on_exit=lambda: None):
+
+def start(monkeypatch, on_exit=lambda: None, loop=None):
     monkeypatch.setattr(tray, 'Icon', FakeIcon)
-    icon = tray.start_tray(on_exit)
+    icon = tray.start_tray(on_exit, loop)
     return icon, {item.text: item for item in icon.menu.items}
 
 
@@ -71,14 +77,41 @@ def test_server_info(monkeypatch, certfile, scheme):
     assert icon.notes == [f'Running at: {scheme}192.168.1.5:8000']
 
 
+@pytest.mark.parametrize(
+    ('host', 'certfile', 'url'),
+    [
+        ('0.0.0.0', None, 'http://127.0.0.1:8000/'),
+        ('192.168.1.5', 'c.pem', 'https://192.168.1.5:8000/'),
+        ('::', None, 'http://[::1]:8000/'),
+    ],
+)
+def test_open_dashboard_is_the_default_item(monkeypatch, host, certfile, url):
+    urls = []
+    monkeypatch.setattr(tray.webbrowser, 'open', urls.append)
+    monkeypatch.setattr(settings.server, 'host', host)
+    monkeypatch.setattr(settings.server, 'port', 8000)
+    monkeypatch.setattr(settings.server, 'ssl_certfile', certfile)
+    icon, items = start(monkeypatch)
+
+    assert items['Open Dashboard'].default
+    items['Open Dashboard'](icon)
+    items['Settings'](icon)
+
+    # Both sign in the browser, each with its own code.
+    codes = [opened.removeprefix(f'{url}#code=') for opened in urls]
+    assert codes[1].endswith('&page=settings')
+    assert sign_in.use_code(codes[0])
+    assert sign_in.use_code(codes[1].removesuffix('&page=settings'))
+
+
 def test_lan_address_falls_back(monkeypatch):
     def no_network(*args):
         raise OSError
 
     monkeypatch.setattr(settings.server, 'host', '0.0.0.0')
-    monkeypatch.setattr(tray.socket, 'socket', no_network)
+    monkeypatch.setattr(network.socket, 'socket', no_network)
 
-    assert tray.lan_address() == '127.0.0.1'
+    assert network.lan_address() == '127.0.0.1'
 
 
 @pytest.mark.parametrize(
@@ -132,6 +165,45 @@ def test_get_update(monkeypatch, current, tag, expected):
     assert updates.get_update() == expected
 
 
+def test_install_an_update(monkeypatch):
+    started = []
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(updates, '__version__', '1.0.0')
+    monkeypatch.setattr(updates, 'start', lambda: started.append(True))
+    monkeypatch.setattr(tray.webbrowser, 'open', lambda url: pytest.fail('opened'))
+
+    def get(url, **kwargs):
+        request = httpx.Request('GET', url)
+        return httpx.Response(200, json={'tag_name': 'v2.0.0'}, request=request)
+
+    monkeypatch.setattr(updates.httpx, 'get', get)
+
+    async def click():
+        icon, items = start(monkeypatch, loop=asyncio.get_running_loop())
+        items['Check for Updates'](icon)
+        assert await asyncio.to_thread(icon.notified.wait, 5)
+        assert icon.notes[0].startswith('Sentry 2.0.0 is available.')
+        assert icon.menu_updated.is_set()
+        assert started == []
+
+        # A click does what the menu said, also when a newer version is known by now.
+        monkeypatch.setattr(updates, '_found', None)
+        items = {item.text: item for item in icon.menu.items}
+        monkeypatch.setattr(updates, '_found', (0, '2.0.0'))
+        icon.notified.clear()
+        items['Check for Updates'](icon)
+        assert await asyncio.to_thread(icon.notified.wait, 5)
+        assert started == []
+
+        items = {item.text: item for item in icon.menu.items}
+        await asyncio.to_thread(items['Install Sentry 2.0.0'], icon)
+        await asyncio.sleep(0.05)
+
+    asyncio.run(click())
+
+    assert started == [True]
+
+
 def test_get_update_raises_on_http_errors(monkeypatch):
     def get(url, **kwargs):
         return httpx.Response(403, request=httpx.Request('GET', url))
@@ -175,3 +247,44 @@ def test_autostart(monkeypatch):
 
     assert not autostart.is_enabled()
     autostart.set_enabled(False)
+
+
+def test_cancel_item_only_while_something_is_planned(monkeypatch):
+    icon, items = start(monkeypatch)
+    names = [item.text for item in icon.menu.items if item.visible]
+    assert not any(name.startswith('Cancel') for name in names)
+
+    SystemControl.sleep_after(300)
+
+    names = [item.text for item in icon.menu.items if item.visible]
+    assert 'Cancel Sleep' in names
+
+
+@pytest.mark.parametrize(
+    ('answer', 'notes', 'left'),
+    [
+        ({'code': 0, 'out': '', 'err': ''}, [], False),
+        ({'code': 5, 'out': '', 'err': 'Access denied'}, ['Access denied'], True),
+    ],
+)
+def test_cancel_item(monkeypatch, answer, notes, left):
+    async def run(command, *args, **kwargs):
+        assert command == ['shutdown', '/a']
+        return answer
+
+    async def click():
+        icon, _ = start(monkeypatch, loop=asyncio.get_running_loop())
+        SystemControl._remember('shutdown', 300)
+        items = {item.text: item for item in icon.menu.items}
+        # The menu has a thread of its own.
+        await asyncio.to_thread(items['Cancel Shutdown'], icon)
+        assert await asyncio.to_thread(icon.menu_updated.wait, 5)
+        return icon
+
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(SystemControl, 'run', run)
+
+    icon = asyncio.run(click())
+
+    assert icon.notes == notes
+    assert (SystemControl.scheduled() is not None) == left

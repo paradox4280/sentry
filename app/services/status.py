@@ -6,8 +6,10 @@ import time
 
 import psutil
 
+from app.core.config import settings
 from app.core.version import __version__
 from app.schemas.system import Battery, Disk, SystemStatus, Usage
+from app.services.sound import get_volume
 from app.services.system import SystemControl
 
 
@@ -29,7 +31,7 @@ def _disks() -> list[Disk]:
     return disks
 
 
-def _battery() -> Battery | None:
+def get_battery() -> Battery | None:
     if not hasattr(psutil, 'sensors_battery'):
         return None
 
@@ -50,8 +52,11 @@ def _collect(locked: bool | None) -> SystemStatus:
         cpu_percent=psutil.cpu_percent(interval=0.5),
         memory=Usage(used=memory.used, total=memory.total, percent=memory.percent),
         disks=_disks(),
-        battery=_battery(),
+        battery=get_battery(),
         locked=locked,
+        scheduled=SystemControl.scheduled(),
+        volume=get_volume(),
+        screenshots=settings.server.screenshots,
     )
 
 

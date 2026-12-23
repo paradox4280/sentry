@@ -1,7 +1,8 @@
+import asyncio
 import logging
 import re
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable, Coroutine
 from html import escape
 from typing import Any
 
@@ -9,7 +10,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 from telegram.ext import ContextTypes
 
 from app.core.config import settings
-from app.schemas.system import SystemStatus
+from app.schemas.system import SystemStatus, Volume
+from app.services import schedules, sound
 from app.services.errors import SystemCommandError, ensure_success
 from app.services.status import get_status
 from app.services.system import MAX_DELAY, SystemControl
@@ -17,24 +19,38 @@ from app.services.system import MAX_DELAY, SystemControl
 COMMANDS = [
     ('status', 'Show the status of the device'),
     ('lock', 'Lock the device'),
+    ('sleep', 'Put the device to sleep'),
     ('logoff', 'Log off the device'),
     ('reboot', 'Reboot the device, e.g. /reboot 10m'),
     ('shutdown', 'Shutdown the device, e.g. /shutdown 2h'),
-    ('cancel', 'Cancel a scheduled shutdown or reboot'),
+    ('cancel', 'Cancel a planned shutdown, reboot or sleep'),
+    ('volume', 'Show or change the volume, e.g. /volume 30'),
+    ('mute', 'Mute the sound, or switch it on again'),
+    ('play', 'Play or pause'),
+    ('next', 'Next track'),
+    ('previous', 'Previous track'),
     ('help', 'Show the commands'),
 ]
 
 DEFAULT_DELAY = 2
 CONFIRM_SECONDS = 60
 UNITS = {'': 1, 's': 1, 'm': 60, 'h': 3600}
-# action -> (label, SystemControl method)
+UNSAVED = 'Unsaved work will be lost.'
+# action -> (question, warning, SystemControl method)
 ACTIONS = {
-    'shutdown': ('Shut down', 'shutdown'),
-    'reboot': ('Reboot', 'reboot'),
-    'logoff': ('Log off', 'log_off'),
+    'shutdown': ('<b>Shut down</b> the device', UNSAVED, 'shutdown'),
+    'reboot': ('<b>Reboot</b> the device', UNSAVED, 'reboot'),
+    'logoff': ('<b>Log off</b> the device', UNSAVED, 'log_off'),
+    'sleep': (
+        'Put the device to <b>sleep</b>',
+        'Sentry cannot wake it up again.',
+        'sleep',
+    ),
 }
+IMMEDIATE = ('logoff', 'sleep')  # actions that take no delay
+MEDIA = {'play': 'Play or pause ⏯', 'next': 'Next ⏭', 'previous': 'Previous ⏮'}
 # action:delay:time asked
-CALLBACK_DATA = re.compile(r'(shutdown|reboot|logoff):(\d{0,5}):(\d{1,11})', re.ASCII)
+CALLBACK_DATA = re.compile(rf'({"|".join(ACTIONS)}):(\d{{0,5}}):(\d{{1,11}})', re.ASCII)
 DISMISS = 'dismiss'
 
 logger = logging.getLogger(__name__)
@@ -71,6 +87,10 @@ def describe_delay(seconds: int) -> str:
             return f'{count} {unit}' + ('' if count == 1 else 's')
 
 
+def describe_volume(volume: Volume) -> str:
+    return f'Volume: {volume.percent}%' + (' (muted)' if volume.muted else '')
+
+
 def format_status(status: SystemStatus) -> str:
     gb = 1024**3
     days, rest = divmod(status.uptime_seconds, 86400)
@@ -92,6 +112,8 @@ def format_status(status: SystemStatus) -> str:
     if status.battery is not None:
         charging = ' (charging)' if status.battery.charging else ''
         lines.append(f'Battery: {status.battery.percent:.0f}%{charging}')
+    if status.volume is not None:
+        lines.append(describe_volume(status.volume))
     if status.locked is not None:
         lines.append('Screen: ' + ('locked' if status.locked else 'unlocked'))
 
@@ -110,8 +132,8 @@ async def help_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if user_id not in settings.bot.allowed_users:
         msg = (
             f'Your Telegram user ID is <code>{user_id}</code>.\n'
-            'It must be added to <code>allowed_users</code> in '
-            '<code>config.json</code>.'
+            'To use this bot, add the ID in Sentry’s settings on the PC: choose '
+            '<b>Settings</b> in the tray menu.'
         )
     else:
         msg = '<b>Available Commands</b>:\n' + '\n'.join(
@@ -136,11 +158,11 @@ async def lock_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def cancel_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await reply(update.message, await outcome(SystemControl.cancel()))
+    await reply(update.message, await outcome(schedules.cancel()))
 
 
 async def ask(message: Message, action: str, delay: int | None) -> None:
-    label = ACTIONS[action][0]
+    question, warning, _ = ACTIONS[action]
     when = 'now' if delay is None else f'in {describe_delay(delay)}'
     data = f'{action}:{"" if delay is None else delay}:{int(time.time())}'
     markup = InlineKeyboardMarkup(
@@ -151,8 +173,7 @@ async def ask(message: Message, action: str, delay: int | None) -> None:
             ]
         ]
     )
-    msg = f'<b>{label}</b> the device {when}?\nUnsaved work will be lost.'
-    await reply(message, msg, markup=markup)
+    await reply(message, f'{question} {when}?\n{warning}', markup=markup)
 
 
 async def ask_with_delay(message: Message, action: str, args: list[str]) -> None:
@@ -176,11 +197,54 @@ async def shutdown_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     await ask_with_delay(update.message, 'shutdown', context.args)
 
 
-async def log_off_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if context.args:
-        await reply(update.message, 'Usage: <code>/logoff</code> (it takes no delay)')
+async def ask_without_delay(message: Message, action: str, args: list[str]) -> None:
+    if args:
+        await reply(message, f'Usage: <code>/{action}</code> (it takes no delay)')
         return
-    await ask(update.message, 'logoff', None)
+    await ask(message, action, None)
+
+
+async def log_off_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await ask_without_delay(update.message, 'logoff', context.args)
+
+
+async def sleep_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await ask_without_delay(update.message, 'sleep', context.args)
+
+
+async def change_volume(percent: int | None = None, muted: bool | None = None) -> str:
+    return describe_volume(await asyncio.to_thread(sound.set_volume, percent, muted))
+
+
+async def volume_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    text = ' '.join(context.args)
+    match = re.fullmatch(r'(\d{1,3})\s?%?', text, re.ASCII)
+    if not text:
+        msg = await outcome(change_volume())
+    elif match and int(match[1]) <= 100:
+        msg = await outcome(change_volume(int(match[1]), muted=False))
+    else:
+        msg = 'Usage: <code>/volume [0 to 100]</code>, for example /volume 30'
+    await reply(update.message, msg)
+
+
+async def mute_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    volume = await asyncio.to_thread(sound.get_volume)
+    muted = not (volume and volume.muted)
+    await reply(update.message, await outcome(change_volume(muted=muted)))
+
+
+def media_handler(
+    key: sound.MediaKey,
+) -> Callable[[Update, ContextTypes.DEFAULT_TYPE], Coroutine[Any, Any, None]]:
+    async def press() -> str:
+        await asyncio.to_thread(sound.press, key)
+        return MEDIA[key]
+
+    async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await reply(update.message, await outcome(press()))
+
+    return handler
 
 
 async def confirmed(data: str) -> str:
@@ -193,7 +257,7 @@ async def confirmed(data: str) -> str:
         return invalid
 
     action, delay, asked_at = match.groups()
-    if action == 'logoff':
+    if action in IMMEDIATE:
         if delay:
             return invalid
     elif not (delay and 1 <= int(delay) <= MAX_DELAY):
@@ -202,7 +266,7 @@ async def confirmed(data: str) -> str:
     if not 0 <= time.time() - int(asked_at) <= CONFIRM_SECONDS:
         return 'This question has expired. Send the command again.'
 
-    method = getattr(SystemControl, ACTIONS[action][1])
+    method = getattr(SystemControl, ACTIONS[action][2])
     return await outcome(method(int(delay)) if delay else method())
 
 

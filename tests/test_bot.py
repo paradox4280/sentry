@@ -8,13 +8,14 @@ from datetime import UTC, datetime
 import pytest
 import telegram.ext._applicationbuilder
 from telegram.error import NetworkError
-from telegram.ext import Application, filters
+from telegram.ext import Application
 from telegram.request import BaseRequest
 
 from app.bot import bot as bot_module
 from app.bot.handlers import system as handlers
 from app.core.config import settings
-from app.schemas.system import Battery, Disk, SystemStatus, Usage
+from app.schemas.system import Battery, Disk, SystemStatus, Usage, Volume
+from app.services import sound
 from app.services.system import MAX_DELAY, SystemControl
 
 OWNER = 111
@@ -119,7 +120,6 @@ def fake(monkeypatch):
     monkeypatch.setattr(
         telegram.ext._applicationbuilder, 'HTTPXRequest', lambda **_: request
     )
-    monkeypatch.setattr(bot_module, 'AUTH_FILTER', filters.User(user_id=[OWNER]))
     monkeypatch.setattr(settings, 'BOT_TOKEN', TOKEN)
     monkeypatch.setattr(settings.bot, 'allowed_users', [OWNER])
     monkeypatch.setattr(settings.bot, 'notify_on_start', False)
@@ -157,7 +157,7 @@ def test_stranger_learns_only_their_id(fake, commands):
 
     for text in fake.texts():
         assert str(STRANGER) in text
-        assert 'allowed_users' in text
+        assert '<b>Settings</b>' in text
         assert '/shutdown' not in text
     assert commands == []
 
@@ -235,6 +235,27 @@ def test_asks_first_then_runs_on_confirm(fake, commands, text, shown, ran):
     assert 'reply_markup' not in edit[1]
 
 
+def test_sleep_asks_first(fake, monkeypatch):
+    asleep = []
+
+    async def sleep():
+        asleep.append(True)
+        return 'Going to sleep'
+
+    monkeypatch.setattr(SystemControl, 'sleep', sleep)
+
+    process(fake, command(OWNER, '/sleep'))
+
+    question = fake.calls[-1][1]
+    assert 'Sentry cannot wake it up again' in question['text']
+    assert 'Unsaved work' not in question['text']
+    assert asleep == []
+
+    [[confirm, _]] = question['reply_markup']['inline_keyboard']
+    process(fake, press(OWNER, confirm['callback_data']))
+    assert asleep == [True]
+
+
 @pytest.mark.parametrize(
     ('presses', 'ran', 'result'),
     [
@@ -254,7 +275,9 @@ def test_only_the_first_press_counts(fake, commands, presses, ran, result):
     assert result in edits[0]
 
 
-@pytest.mark.parametrize('text', ['/shutdown soon', '/reboot 1 2', '/logoff 10m'])
+@pytest.mark.parametrize(
+    'text', ['/shutdown soon', '/reboot 1 2', '/logoff 10m', '/sleep 1']
+)
 def test_bad_delay_shows_usage(fake, commands, text):
     process(fake, command(OWNER, text))
 
@@ -271,6 +294,7 @@ def test_bad_delay_shows_usage(fake, commands, text):
         f'shutdown:{MAX_DELAY + 1}:{{now}}',
         'shutdown::{now}',
         'logoff:5:{now}',
+        'sleep:5:{now}',
         'format:2:{now}',
         'shutdown:2:{now}:x',
         'shutdown:2:{old}',
@@ -310,6 +334,7 @@ def test_status(fake, monkeypatch):
             disks=[Disk(mount='C:\\', used=0, total=1024**3, percent=0)],
             battery=Battery(percent=80, charging=True),
             locked=False,
+            volume=Volume(percent=48, muted=True),
         )
 
     monkeypatch.setattr(handlers, 'get_status', get_status)
@@ -317,8 +342,78 @@ def test_status(fake, monkeypatch):
     process(fake, command(OWNER, '/status'))
 
     text = fake.texts()[0]
-    for part in ('1.2.3', '&lt;pc&gt;', '1d 1h 1m', '8.0 / 16.0 GB', 'C:\\', '80%'):
+    for part in (
+        '48% (muted)',
+        '1.2.3',
+        '&lt;pc&gt;',
+        '1d 1h 1m',
+        '8.0 / 16.0 GB',
+        'C:\\',
+        '80%',
+    ):
         assert part in text
+
+
+@pytest.fixture
+def speakers(monkeypatch) -> list:
+    volume = {'percent': 48, 'muted': False}
+    changes = []
+
+    def set_volume(percent, muted):
+        given = {'percent': percent, 'muted': muted}
+        changes.append(given)
+        volume.update({k: v for k, v in given.items() if v is not None})
+        return Volume(**volume)
+
+    monkeypatch.setattr(sound, 'set_volume', set_volume)
+    monkeypatch.setattr(sound, 'get_volume', lambda: Volume(**volume))
+    return changes
+
+
+@pytest.mark.parametrize(
+    'text, answer, percent, muted',
+    [
+        ('/volume', 'Volume: 48%', None, None),
+        ('/volume 30', 'Volume: 30%', 30, False),
+        ('/volume 100 %', 'Volume: 100%', 100, False),
+        ('/mute', 'Volume: 48% (muted)', None, True),
+    ],
+)
+def test_volume(fake, speakers, text, answer, percent, muted):
+    process(fake, command(OWNER, text))
+
+    assert fake.texts() == [answer]
+    assert speakers == [{'percent': percent, 'muted': muted}]
+
+
+def test_mute_again_switches_the_sound_on(fake, speakers):
+    process(fake, command(OWNER, '/mute'), command(OWNER, '/mute'))
+
+    assert fake.texts() == ['Volume: 48% (muted)', 'Volume: 48%']
+
+
+@pytest.mark.parametrize('text', ['/volume 101', '/volume -1', '/volume loud'])
+def test_bad_volume_shows_usage(fake, speakers, text):
+    process(fake, command(OWNER, text))
+
+    assert fake.texts()[0].startswith('Usage: <code>/volume')
+    assert speakers == []
+
+
+def test_media_keys(fake, monkeypatch):
+    pressed = []
+    monkeypatch.setattr(sound, 'press', pressed.append)
+
+    process(fake, *(command(OWNER, f'/{key}') for key in ('play', 'next', 'previous')))
+
+    assert pressed == ['play', 'next', 'previous']
+    assert len(set(fake.texts())) == 3
+
+
+def test_failed_sound_is_readable(fake):
+    process(fake, command(OWNER, '/volume 30'))
+
+    assert 'Failed: ' in fake.texts()[0]
 
 
 def test_handler_errors_are_logged(fake, monkeypatch, caplog):
@@ -358,6 +453,22 @@ def test_run_bot_polls_announces_and_cleans_up(fake, monkeypatch):
     assert sent == [222, OWNER]
     assert 'is online on' in fake.texts()[0]
     assert fake.closed
+    assert bot_module.status.state == 'online'
+    assert bot_module.status.name
+
+
+def test_a_removed_user_loses_access_with_the_next_start_of_the_bot(
+    fake, commands, monkeypatch
+):
+    process(fake, command(OWNER, '/lock'))
+    assert len(commands) == 1
+
+    monkeypatch.setattr(settings.bot, 'allowed_users', [STRANGER])
+    process(fake, command(OWNER, '/lock'))
+    assert len(commands) == 1
+
+    process(fake, command(STRANGER, '/lock'))
+    assert len(commands) == 2
 
 
 def test_run_bot_retries_with_backoff(fake, monkeypatch):
@@ -396,6 +507,7 @@ def test_rejected_token_is_not_logged(fake, caplog):
 
     assert 'rejected' in caplog.text
     assert TOKEN not in caplog.text
+    assert bot_module.status == bot_module.Status('refused')
     assert fake.closed
 
 
@@ -408,4 +520,5 @@ def test_unexpected_error_is_logged(fake, monkeypatch, caplog):
     asyncio.run(asyncio.wait_for(bot_module.run_bot(), timeout=2))
 
     assert 'broken' in caplog.text
+    assert bot_module.status.state == 'failed'
     assert fake.closed

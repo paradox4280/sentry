@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 TIMEOUT = 60
+API_KEY = 'smoke-test-key'
 
 
 def free_port() -> int:
@@ -25,7 +26,7 @@ def write_settings(folder: Path, port: int) -> None:
         'server': {'host': '127.0.0.1', 'port': port},
         'bot': {'disable': True},
     }
-    (folder / '.env').write_text('API_KEY=smoke-test-key\n', encoding='utf-8')
+    (folder / '.env').write_text(f'API_KEY={API_KEY}\n', encoding='utf-8')
     (folder / 'config.json').write_text(json.dumps(config), encoding='utf-8')
 
 
@@ -54,6 +55,27 @@ def wait_for_health(process: subprocess.Popen, port: int) -> dict:
         except OSError, ValueError:
             time.sleep(0.5)
     raise RuntimeError(f'no answer from {url} after {TIMEOUT} s')
+
+
+def dashboard_problem(port: int) -> str | None:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener.addheaders = [('X-API-Key', API_KEY)]
+    for name in (
+        '',
+        'app.js',
+        'settings.js',
+        'schedules.js',
+        'updates.js',
+        'controls.js',
+        'page.js',
+        'style.css',
+        'api/settings',
+    ):
+        try:
+            opener.open(f'http://127.0.0.1:{port}/{name}', timeout=10).close()
+        except OSError as error:
+            return f'the dashboard needs /{name}, but: {error}'
+    return None
 
 
 def stop(process: subprocess.Popen) -> None:
@@ -90,6 +112,8 @@ def smoke_test(exe: Path, version: str | None) -> str | None:
                 raise RuntimeError(
                     f'expected version {version}, got {health.get("version")}'
                 )
+            if problem := dashboard_problem(port):
+                raise RuntimeError(problem)
         except RuntimeError as error:
             stop(process)
             return f'{error}\n--- sentry.log ---\n{log_tail(folder)}'

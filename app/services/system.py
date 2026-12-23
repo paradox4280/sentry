@@ -1,21 +1,39 @@
 import asyncio
+import ctypes
+import logging
+import math
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Sequence
 from typing import Any
 
 import psutil
 
+from app.schemas.system import Scheduled
+
 CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 MAX_DELAY = 86400  # seconds
+NOTHING_TO_CANCEL = 'No scheduled shutdown to cancel'
+CLOSING_TIME = 60  # seconds Windows may need to close everything after the delay
+ANSWER_TIME = 2  # seconds for the answer to get out before the PC sleeps
 
+NOT_SUPPORTED = 50  # a Windows error code
 
-def _unsupported() -> dict[str, Any]:
-    return {'code': -6, 'out': '', 'err': ''}
+logger = logging.getLogger(__name__)
 
 
 class SystemControl:
+    # Windows does not tell when a shutdown is due, so remember the ones made here:
+    # action, delay and the time it is due.
+    _scheduled: tuple[str, int, float] | None = None
+
+    @staticmethod
+    def unsupported() -> dict[str, Any]:
+        return {'code': -6, 'out': '', 'err': ''}
+
     @staticmethod
     async def run(
         cmd: Sequence[str] | str,
@@ -83,7 +101,7 @@ class SystemControl:
         flags: str | Sequence[str], message: str
     ) -> str | dict[str, Any]:
         if sys.platform != 'win32':
-            return _unsupported()
+            return SystemControl.unsupported()
 
         if isinstance(flags, str):
             flags = [flags]
@@ -109,7 +127,7 @@ class SystemControl:
     @staticmethod
     async def lock() -> str | dict[str, Any]:
         if sys.platform != 'win32':
-            return _unsupported()
+            return SystemControl.unsupported()
 
         if await SystemControl.is_locked():
             return 'Already Locked 🔒'
@@ -121,20 +139,92 @@ class SystemControl:
 
     @staticmethod
     async def reboot(timeout: int = 2) -> str | dict[str, Any]:
-        return await SystemControl._shutdown(['/r', '/t', str(timeout)], 'Reboot 🔄')
+        result = await SystemControl._shutdown(['/r', '/t', str(timeout)], 'Reboot 🔄')
+        if isinstance(result, str):
+            SystemControl._remember('reboot', timeout)
+        return result
 
     @staticmethod
     async def shutdown(timeout: int = 2) -> str | dict[str, Any]:
-        return await SystemControl._shutdown(['/s', '/t', str(timeout)], 'Shutdown 💥')
+        result = await SystemControl._shutdown(
+            ['/s', '/t', str(timeout)], 'Shutdown 💥'
+        )
+        if isinstance(result, str):
+            SystemControl._remember('shutdown', timeout)
+        return result
+
+    @staticmethod
+    def _remember(action: str, delay: int) -> None:
+        SystemControl._scheduled = (action, delay, time.monotonic() + delay)
+
+    @staticmethod
+    def scheduled() -> Scheduled | None:
+        if SystemControl._scheduled is None:
+            return None
+
+        action, delay, due = SystemControl._scheduled
+        left = due - time.monotonic()
+        if left <= -CLOSING_TIME:
+            return None
+        return Scheduled(
+            action=action, delay=delay, seconds_left=max(0, math.ceil(left))
+        )
+
+    @staticmethod
+    def countdown() -> object | None:
+        """Something that stays the same until this countdown ends or is cancelled."""
+        return SystemControl._scheduled if SystemControl.scheduled() else None
+
+    @staticmethod
+    def forget_countdown() -> None:
+        SystemControl._scheduled = None
+
+    @staticmethod
+    def sleep_after(delay: int) -> None:
+        """Show a countdown. Windows has none for this, so the caller does the rest."""
+        SystemControl._remember('sleep', delay)
 
     @staticmethod
     async def log_off() -> str | dict[str, Any]:
         return await SystemControl._shutdown('/l', 'Logged off 🚫')
 
     @staticmethod
+    def _can_sleep() -> bool:
+        ask = ctypes.WinDLL('powrprof').IsPwrSuspendAllowed
+        ask.restype = ctypes.c_ubyte
+        return bool(ask())
+
+    @staticmethod
+    def _suspend() -> None:
+        suspend = ctypes.WinDLL('powrprof', use_last_error=True).SetSuspendState
+        suspend.restype = ctypes.c_ubyte
+        # This returns after the PC has woken up again.
+        if not suspend(False, False, False):
+            logger.error('Windows did not sleep, error %s', ctypes.get_last_error())
+
+    @staticmethod
+    async def sleep() -> str | dict[str, Any]:
+        if sys.platform != 'win32':
+            return SystemControl.unsupported()
+        if not SystemControl._can_sleep():
+            err = 'This PC does not support sleep.'
+            return {'code': NOT_SUPPORTED, 'out': '', 'err': err}
+
+        timer = threading.Timer(ANSWER_TIME, SystemControl._suspend)
+        timer.daemon = True
+        timer.start()
+        return 'Going to sleep 💤'
+
+    @staticmethod
     async def cancel() -> str | dict[str, Any]:
         result = await SystemControl._shutdown('/a', 'Scheduled shutdown cancelled ✅')
 
         if isinstance(result, dict) and result['code'] == 1116:
-            return 'No scheduled shutdown to cancel'
+            scheduled = SystemControl.scheduled()
+            if scheduled and scheduled.action == 'sleep':
+                result = 'Scheduled sleep cancelled ✅'
+            else:
+                result = NOTHING_TO_CANCEL
+        if isinstance(result, str):
+            SystemControl._scheduled = None
         return result
