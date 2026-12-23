@@ -15,17 +15,23 @@ from pathlib import Path
 
 import httpx
 import psutil
+from pydantic import BaseModel
 
+from app.core import files
 from app.core.config import Settings, env_file
 from app.core.version import __version__
 from app.schemas.updates import UpdateState
-from app.services import network
+from app.services import alerts, network
 from app.services.system import SystemControl
 
 LATEST_RELEASE = 'https://api.github.com/repos/paradox4280/sentry/releases/latest'
 RELEASES_PAGE = 'https://github.com/paradox4280/sentry/releases/latest'
 DOWNLOADS = 'https://github.com/paradox4280/sentry/releases/download'
 
+FILE = 'reported-update.json'
+FIRST = 60  # seconds until the first check, as Windows may have no network yet
+DAY = 24 * 3600  # seconds between two checks
+RETRY = 3600  # seconds after a check that did not work
 REMEMBER = 600  # seconds before GitHub is asked again
 LARGEST = 500 * 1024**2  # bytes
 START = 120  # seconds the new version may take, as a virus scanner looks at it first
@@ -47,6 +53,11 @@ class Status:
     problem: str | None = None
 
 
+class ReportedUpdate(BaseModel):
+    version: str
+    in_telegram: bool = False
+
+
 # Set by app.main:
 stop_server: Callable[[], None] | None = None
 notify: Callable[[str], None] | None = None
@@ -55,6 +66,7 @@ status = Status()
 _found: tuple[float, str | None] | None = None  # the last answer and its age
 _task: asyncio.Task | None = None
 _ready: str | None = None  # the version that was downloaded
+_next_check: float | None = None
 
 
 def _numbers(version: str) -> tuple[int, ...]:
@@ -88,6 +100,51 @@ async def look() -> str | None:
     if status.state != 'idle' or _found and time.monotonic() - _found[0] < REMEMBER:
         return known_update()
     return await asyncio.to_thread(get_update)
+
+
+async def check() -> None:
+    """Look for a newer version once a day. Call this every few seconds."""
+    global _next_check
+    now = time.monotonic()
+    if _next_check is None:
+        _next_check = now + FIRST
+    if now < _next_check or status.state != 'idle' or not can_install():
+        return
+
+    _next_check = now + RETRY
+    try:
+        version = await look()
+    except (httpx.HTTPError, ValueError, KeyError) as error:
+        logger.warning('Could not check for updates: %s', error)
+        return
+    _next_check = now + DAY
+    if version:
+        _report(version)
+
+
+def _report(version: str) -> None:
+    """Say that there is a newer version, but only once."""
+    # Kept in a file, or each start would report it again.
+    on_pc = ReportedUpdate(version=version)
+    everywhere = ReportedUpdate(version=version, in_telegram=True)
+    reported = files.load(FILE, ReportedUpdate)
+    if reported not in ([on_pc], [everywhere]):
+        logger.info('Sentry %s is available', version)
+        if notify:
+            notify(how_to_install(version))
+        files.save(FILE, [on_pc])
+    if reported != [everywhere]:
+        # Telegram may be out of reach now, and then the next check tries it again.
+        alerts.report(
+            'update',
+            f'Sentry {version} is available. '
+            'Install it in the settings of the dashboard.',
+            when_sent=lambda: files.save(FILE, [everywhere]),
+        )
+
+
+def how_to_install(version: str) -> str:
+    return f'Sentry {version} is available. To install it, right-click this icon.'
 
 
 def can_install() -> bool:
