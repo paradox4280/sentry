@@ -1,6 +1,5 @@
 import logging
 import os
-import socket
 import sys
 import threading
 import webbrowser
@@ -9,10 +8,9 @@ from collections.abc import Callable
 from PIL import Image
 from pystray import Icon, Menu, MenuItem
 
-from app.core.config import settings
 from app.core.log import LOG_FILE
 from app.core.version import __version__
-from app.services import autostart, updates
+from app.services import autostart, network, sign_in, updates
 
 logger = logging.getLogger(__name__)
 
@@ -23,35 +21,17 @@ def resource_path(relative_path: str) -> str:
     return os.path.join(os.path.abspath('.'), relative_path)
 
 
-def server_url(host: str) -> str:
-    if ':' in host:
-        host = f'[{host}]'
-    scheme = 'https' if settings.server.ssl_certfile else 'http'
-    return f'{scheme}://{host}:{settings.server.port}'
-
-
 def open_dashboard(icon: Icon) -> None:
-    host = settings.server.host
-    # These mean every address of the PC, which is not a place a browser can go.
-    host = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(host, host)
-    webbrowser.open(f'{server_url(host)}/')
+    webbrowser.open(sign_in.local_link())
 
 
-def lan_address() -> str:
-    if settings.server.host != '0.0.0.0':
-        return settings.server.host
-
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            # Sends nothing; it only picks the interface that would be used.
-            sock.connect(('192.0.2.1', 9))
-            return sock.getsockname()[0]
-    except OSError:
-        return '127.0.0.1'
+def open_settings(icon: Icon) -> None:
+    webbrowser.open(sign_in.local_link('settings'))
 
 
 def show_server_info(icon: Icon) -> None:
-    icon.notify(f'Running at: {server_url(lan_address())}', 'Server Information')
+    url = network.server_url(network.lan_address())
+    icon.notify(f'Running at: {url}', 'Server Information')
 
 
 def open_log(icon: Icon) -> None:
@@ -93,6 +73,7 @@ def start_tray(on_exit: Callable[[], None]) -> Icon:
         MenuItem(f'Sentry {__version__}', None, enabled=False),
         Menu.SEPARATOR,
         MenuItem('Open Dashboard', open_dashboard, default=True),
+        MenuItem('Settings', open_settings),
         MenuItem('Show Server Info', show_server_info),
         MenuItem('Open Log', open_log),
         MenuItem(

@@ -8,6 +8,7 @@ Sentry runs in the Windows system tray and lets you control your PC remotely, th
 - See uptime, CPU, memory, disks, battery and whether the PC is locked
 - Telegram bot that only obeys the users you list, and asks before it shuts anything down
 - Web dashboard for your phone or PC, with live CPU and memory charts and a countdown you can cancel
+- Settings page in the dashboard, with a QR code that connects your phone
 - HTTP API with API-key authentication, optional HTTPS and Swagger documentation
 - Tray menu to open the dashboard and the log, check for updates and, in the `.exe`, start Sentry with Windows
 
@@ -28,12 +29,18 @@ uv sync
 
 ## Configuration
 
-Sentry needs a `.env` and a `config.json`. It looks for each one in the folder it is started from, then next to the `.exe`, then in `.sentry` in your user folder (`%USERPROFILE%\.sentry`). From source, start with the examples:
+When Sentry starts for the first time, it makes an API key and opens its settings in your browser. There you can:
 
-```bash
-cp .env.example .env
-cp config.example.json config.json
-```
+- allow devices on your network to open Sentry, and change the port
+- connect a phone: scan the QR code with its camera, and it is signed in. A code works once, for 5 minutes
+- set up the Telegram bot, with a token from [@BotFather](https://t.me/BotFather)
+- make a new API key, which signs out all other devices, for example after you lost a phone
+
+To open the settings later, choose **Settings** in the tray menu. Sentry restarts itself to use what you saved. If it cannot start with that, it goes back to the old settings and tells you.
+
+### Settings files
+
+The settings are in a `.env` and a `config.json`, which you can also write yourself. Sentry looks for each one in the folder it is started from, then next to the `.exe`, then in `.sentry` in your user folder (`%USERPROFILE%\.sentry`). That last folder is where it makes them. Restart Sentry after you edit them. HTTPS can only be set up here.
 
 `.env` holds the secrets:
 
@@ -42,7 +49,7 @@ API_KEY=your-secret-api-key
 BOT_TOKEN=your-telegram-bot-token
 ```
 
-Use a long random `API_KEY`. Get a `BOT_TOKEN` from [@BotFather](https://t.me/BotFather). You can leave it empty if the bot is disabled.
+Use a long random `API_KEY`. You can leave `BOT_TOKEN` empty if the bot is disabled.
 
 `config.json` holds the rest:
 
@@ -50,7 +57,7 @@ Use a long random `API_KEY`. Get a `BOT_TOKEN` from [@BotFather](https://t.me/Bo
 {
     "server": {
         "host": "0.0.0.0",
-        "port": 8000
+        "port": 8443
     },
     "bot": {
         "disable": false,
@@ -63,7 +70,7 @@ Use a long random `API_KEY`. Get a `BOT_TOKEN` from [@BotFather](https://t.me/Bo
 | Setting | Meaning |
 | --- | --- |
 | `server.host` | `0.0.0.0` accepts connections from your network, `127.0.0.1` only from this PC |
-| `server.port` | Port of the HTTP API |
+| `server.port` | Port of the dashboard and the HTTP API, 8443 if you leave it out |
 | `server.ssl_certfile`, `server.ssl_keyfile` | Full paths to a certificate and its key. Set both to use HTTPS |
 | `bot.disable` | `true` runs the HTTP API without the bot |
 | `bot.allowed_users` | Telegram user IDs that may control the PC. Send the bot `/start` to see yours |
@@ -83,7 +90,9 @@ The log is in `%USERPROFILE%\.sentry\sentry.log`. You can open it from the tray 
 
 ### Dashboard
 
-Choose **Open Dashboard** in the tray menu, or open `http://<address of the PC>:<port>/` in a browser and sign in with your `API_KEY`. **Show Server Info** in the tray menu gives the address to use on your phone, which must be on the same network. `server.host` has to be `0.0.0.0` for that.
+Choose **Open Dashboard** in the tray menu, which also signs you in. To connect your phone, choose **Settings** in the tray menu and scan the QR code. The phone must be on the same network as the PC.
+
+You can also open `http://<address of the PC>:<port>/` in any browser and sign in with your `API_KEY`. **Show Server Info** in the tray menu gives the address.
 
 With **Stay signed in on this device** the browser keeps the key until you sign out. Otherwise it forgets the key when you close the tab.
 
@@ -107,7 +116,7 @@ A delay is a number of seconds, or a number with `s`, `m` or `h`, up to 24 hours
 Send the key in the `X-API-Key` header. `timeout` is the delay in seconds.
 
 ```bash
-curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8000/api/shutdown?timeout=600"
+curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8443/api/shutdown?timeout=600"
 ```
 
 | Endpoint | Action |
@@ -117,6 +126,10 @@ curl -X POST -H "X-API-Key: your-secret-api-key" "http://localhost:8000/api/shut
 | `POST /api/lock`, `POST /api/logoff` | Lock, log off |
 | `POST /api/reboot`, `POST /api/shutdown` | Reboot, shut down (`timeout`, 2 by default) |
 | `POST /api/cancel` | Cancel a scheduled reboot or shutdown |
+| `GET /api/settings`, `PUT /api/settings` | Show or change the settings. A change restarts Sentry |
+| `POST /api/key` | Make a new API key. The old one stops working at once |
+| `POST /api/connect` | QR code that signs in a phone |
+| `POST /api/sign-in` | Get the API key for the code from a QR code (no key needed) |
 
 The full documentation is at `/docs` on the running server.
 

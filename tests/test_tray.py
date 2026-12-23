@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.core.config import settings
-from app.services import autostart, updates
+from app.services import autostart, network, sign_in, updates
 from app.tray import app as tray
 
 
@@ -89,8 +89,13 @@ def test_open_dashboard_is_the_default_item(monkeypatch, host, certfile, url):
 
     assert items['Open Dashboard'].default
     items['Open Dashboard'](icon)
+    items['Settings'](icon)
 
-    assert urls == [url]
+    # Both sign in the browser, each with its own code.
+    codes = [opened.removeprefix(f'{url}#code=') for opened in urls]
+    assert codes[1].endswith('&page=settings')
+    assert sign_in.use_code(codes[0])
+    assert sign_in.use_code(codes[1].removesuffix('&page=settings'))
 
 
 def test_lan_address_falls_back(monkeypatch):
@@ -98,9 +103,9 @@ def test_lan_address_falls_back(monkeypatch):
         raise OSError
 
     monkeypatch.setattr(settings.server, 'host', '0.0.0.0')
-    monkeypatch.setattr(tray.socket, 'socket', no_network)
+    monkeypatch.setattr(network.socket, 'socket', no_network)
 
-    assert tray.lan_address() == '127.0.0.1'
+    assert network.lan_address() == '127.0.0.1'
 
 
 @pytest.mark.parametrize(
