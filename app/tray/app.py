@@ -73,10 +73,7 @@ def check_for_updates(icon: Icon) -> None:
         icon.notify('Sentry is up to date', 'Sentry')
     elif updates.can_install():
         icon.update_menu()
-        icon.notify(
-            f'Sentry {latest} is available. To install it, right-click this icon.',
-            'Sentry',
-        )
+        icon.notify(updates.how_to_install(latest), 'Sentry')
     else:
         icon.notify(f'Sentry {latest} is available', 'Sentry')
         webbrowser.open(updates.RELEASES_PAGE)

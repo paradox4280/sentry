@@ -30,7 +30,7 @@ def own_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(schedules, '_schedules', None)
     monkeypatch.setattr(schedules, '_runs', {})
     monkeypatch.setattr(schedules, '_turn', asyncio.Lock())
-    for name in ('stop_server', 'notify', '_found', '_task', '_ready'):
+    for name in ('stop_server', 'notify', '_found', '_task', '_ready', '_next_check'):
         monkeypatch.setattr(updates, name, None)
     monkeypatch.setattr(updates, 'status', updates.Status())
     alerts._messages.clear()

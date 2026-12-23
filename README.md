@@ -11,7 +11,7 @@ Sentry runs in the Windows system tray and lets you control your PC remotely, th
 - See the screen, if you allow it on the PC first
 - See uptime, CPU, memory, disks, battery and whether the PC is locked
 - Telegram bot that only obeys the users you list, and asks before it shuts anything down
-- Telegram messages when a new device stays signed in, a disk is almost full, the battery is low or somebody unlocks the PC
+- Telegram messages when a new device stays signed in, a disk is almost full, the battery is low, there is a new version of Sentry or somebody unlocks the PC
 - Web dashboard for your phone or PC, with live CPU and memory charts and a countdown you can cancel
 - Settings page in the dashboard, with a QR code that connects your phone
 - HTTP API with API-key authentication, optional HTTPS and Swagger documentation
@@ -84,7 +84,7 @@ Use a long random `API_KEY`. You can leave `BOT_TOKEN` empty if the bot is disab
 | `bot.disable` | `true` runs the HTTP API without the bot |
 | `bot.allowed_users` | Telegram user IDs that may control the PC. Send the bot `/start` to see yours |
 | `bot.notify_on_start` | Sends the allowed users a message when Sentry comes online |
-| `bot.alerts` | What else the bot sends a message about: `schedule`, `sign_in`, `disk`, `battery` and `unlock`. All except `unlock` if you leave it out |
+| `bot.alerts` | What else the bot sends a message about: `schedule`, `sign_in`, `disk`, `battery`, `update` and `unlock`. All except `unlock` if you leave it out |
 
 Without HTTPS the API key crosses the network unencrypted, so do not open the port to the internet.
 
@@ -124,7 +124,9 @@ Add them in the settings. Before a scheduled shutdown, reboot or sleep there is 
 
 #### Updates
 
-The settings say whether there is a newer version. **Install** downloads it from this repository's [releases page](https://github.com/paradox4280/sentry/releases/latest), compares it with the checksum there and starts it. **Check for Updates** in the tray menu does the same.
+Sentry looks for a newer version once a day. It tells you once about each one, on the PC and in Telegram, and you can switch the message in Telegram off. It only installs one when you choose to.
+
+The settings also say whether there is a newer version. **Install** downloads it from this repository's [releases page](https://github.com/paradox4280/sentry/releases/latest), compares it with the checksum there and starts it. **Check for Updates** in the tray menu does the same.
 
 The new version takes the place of the old `.exe` and keeps its file name, even if that has the old version in it. So shortcuts, **Start with Windows** and the firewall of Windows go on working. If the new version does not answer within 2 minutes, Sentry puts the old one back.
 

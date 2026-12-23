@@ -6,8 +6,10 @@ import socket
 import sys
 import time
 from collections import deque
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
 
 import psutil
 from pydantic import BaseModel
@@ -37,7 +39,8 @@ class Message:
     user_id: int
     text: str
     expires: float
-    disk: str | None = None  # the disk that this is about
+    disk: str | None  # the disk that this is about
+    when_sent: Callable[[], None] | None
 
 
 class FullDisk(BaseModel):
@@ -53,14 +56,19 @@ _next_slow_look = 0.0
 _quiet_until = 0.0
 
 
-def report(alert: Alert, text: str, disk: str | None = None) -> None:
+def report(
+    alert: Alert,
+    text: str,
+    disk: str | None = None,
+    when_sent: Callable[[], None] | None = None,
+) -> None:
     """Send a message to everybody who may use the bot, if they want this alert."""
     if settings.bot.disable or alert not in settings.bot.alerts:
         return
     expires = time.monotonic() + KEEP
     for user_id in settings.bot.allowed_users:
         text_for_user = f'{socket.gethostname()}: {text}'
-        _messages.append(Message(user_id, text_for_user, expires, disk))
+        _messages.append(Message(user_id, text_for_user, expires, disk, when_sent))
 
 
 def report_wrong_keys(address: str) -> None:
@@ -85,8 +93,8 @@ async def send() -> None:
                 logger.warning('Telegram refused a message: %s', error)
             except TelegramError as error:
                 logger.warning('Telegram refused a message: %s', error)
-            if message.disk:
-                _save_told(_told() | {message.disk})
+            if message.when_sent:
+                message.when_sent()
         # When too many are waiting, the oldest one is already gone.
         if _messages and _messages[0] is message:
             _messages.popleft()
@@ -125,6 +133,10 @@ def _save_told(mounts: set[str]) -> None:
     files.save(FILE, [FullDisk(mount=mount) for mount in sorted(mounts)])
 
 
+def _add_told(mount: str) -> None:
+    _save_told(_told() | {mount})
+
+
 def _disk_usage() -> dict[str, float]:
     usage = {}
     for partition in psutil.disk_partitions():
@@ -143,7 +155,8 @@ def _look_at_disks(usage: dict[str, float]) -> None:
     waiting = {message.disk for message in _messages}
     for mount, percent in usage.items():
         if percent >= FULL and mount not in still_full | waiting:
-            report('disk', f'Disk {mount} is {percent:.0f}% full.', disk=mount)
+            text = f'Disk {mount} is {percent:.0f}% full.'
+            report('disk', text, disk=mount, when_sent=partial(_add_told, mount))
 
 
 def _look_at_battery(battery: Battery | None) -> None:

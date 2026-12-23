@@ -10,9 +10,11 @@ import httpx
 import psutil
 import pytest
 from fastapi.testclient import TestClient
+from telegram.error import NetworkError
 
 from app.api.app import create_app
-from app.services import network, updates
+from app.core.config import settings
+from app.services import alerts, network, updates
 from app.services.system import SystemControl
 
 AUTH = {'X-API-Key': 'test-api-key'}
@@ -388,6 +390,149 @@ def test_the_old_version_is_deleted(exe, notes, monkeypatch):
     assert names(exe) == []
     assert 'SENTRY_OLD_EXE' not in os.environ  # nor in what Sentry starts
     assert notes == ['Sentry 0.6.0 is installed.']
+
+
+class Telegram:
+    def __init__(self):
+        self.is_online = True
+        self.sent = []
+
+    async def send_message(self, user_id, text):
+        if not self.is_online:
+            raise NetworkError('offline')
+        self.sent.append(text.partition(': ')[2])
+
+
+@pytest.fixture
+def telegram(monkeypatch) -> Telegram:
+    telegram = Telegram()
+    monkeypatch.setattr(alerts, 'sender', telegram)
+    monkeypatch.setattr(settings.bot, 'disable', False)
+    monkeypatch.setattr(settings.bot, 'allowed_users', [1])
+    return telegram
+
+
+@pytest.fixture
+def pass_time(monkeypatch, telegram):
+    """Let time pass, and give Sentry the chance to look for a newer version."""
+    now = 1000.0
+
+    def pass_time(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+        asyncio.run(updates.check())
+        asyncio.run(alerts.send())
+
+    monkeypatch.setattr(updates.time, 'monotonic', lambda: now)
+    return pass_time
+
+
+@pytest.fixture
+def start_again(monkeypatch, pass_time):
+    def start_again() -> None:
+        alerts._messages.clear()
+        monkeypatch.setattr(updates, '_next_check', None)
+        monkeypatch.setattr(updates, '_found', None)
+        pass_time(0)
+        pass_time(60)
+
+    return start_again
+
+
+def test_a_new_version_is_reported_once(
+    github, exe, notes, telegram, pass_time, start_again
+):
+    github.tag = 'v0.6.0'
+    pass_time(0)
+    assert github.asked == 0  # Windows may have no network yet
+    for _ in range(5):
+        pass_time(60)
+    assert github.asked == 1
+    assert (notes, telegram.sent) == ([], [])
+
+    github.tag = 'v0.7.0'
+    pass_time(updates.DAY)
+    assert notes == ['Sentry 0.7.0 is available. To install it, right-click this icon.']
+    assert telegram.sent == [
+        'Sentry 0.7.0 is available. Install it in the settings of the dashboard.'
+    ]
+    assert updates.known_update() == '0.7.0'  # for the tray menu
+
+    pass_time(updates.DAY)
+    start_again()
+    assert github.asked == 4
+    assert updates.known_update() == '0.7.0'
+    assert len(notes) == len(telegram.sent) == 1
+
+    github.tag = 'v0.8.0'
+    pass_time(updates.DAY)
+    assert len(notes) == len(telegram.sent) == 2
+    assert '0.8.0' in notes[1]
+
+
+@pytest.mark.parametrize('is_restarted', [True, False])
+def test_a_message_that_got_lost_is_sent_later(
+    github, exe, notes, telegram, pass_time, start_again, is_restarted
+):
+    telegram.is_online = False
+    start_again()
+    assert (len(notes), len(alerts._messages)) == (1, 1)
+
+    if not is_restarted:
+        pass_time(alerts.KEEP + 1)
+    telegram.is_online = True
+    if is_restarted:
+        start_again()
+    else:
+        pass_time(updates.DAY)
+    assert len(notes) == len(telegram.sent) == 1
+
+    start_again()
+    assert len(notes) == len(telegram.sent) == 1
+
+
+def test_messages_about_new_versions_can_be_switched_off(
+    github, exe, notes, telegram, pass_time, start_again, monkeypatch
+):
+    monkeypatch.setattr(settings.bot, 'alerts', ['disk'])
+    start_again()
+    start_again()
+    assert (len(notes), telegram.sent) == (1, [])
+
+    monkeypatch.setattr(settings.bot, 'alerts', ['update'])
+    pass_time(updates.DAY)
+    assert len(notes) == len(telegram.sent) == 1
+
+
+def test_github_is_asked_again_after_an_hour(github, exe, notes, pass_time, caplog):
+    github.tag = None
+    pass_time(0)
+    pass_time(60)
+    pass_time(600)
+    assert github.asked == 1
+    assert caplog.text.count('Could not check for updates') == 1
+
+    github.tag = 'v0.7.0'
+    pass_time(3000)
+    assert github.asked == 2
+    assert len(notes) == 1
+
+
+@pytest.mark.parametrize('state', ['downloading', 'starting'])
+def test_no_check_during_an_update(github, exe, notes, pass_time, state):
+    pass_time(0)
+    updates.status.state = state
+    pass_time(60)
+    assert (github.asked, notes) == (0, [])
+
+
+def test_only_a_released_exe_looks_for_updates(
+    github, exe, notes, pass_time, monkeypatch
+):
+    monkeypatch.setattr(updates, '__version__', '0.6.1.dev3+gabc')
+    pass_time(0)
+    pass_time(updates.DAY)
+    assert (github.asked, notes) == (0, [])
 
 
 @pytest.fixture

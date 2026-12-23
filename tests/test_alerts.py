@@ -16,7 +16,7 @@ from app.services import alerts, sign_in, watch
 from app.services import settings as service
 from app.services.system import SystemControl
 
-ALL = ['unlock', 'sign_in', 'disk', 'battery', 'schedule']
+ALL = ['unlock', 'sign_in', 'disk', 'battery', 'schedule', 'update']
 Partition = namedtuple('Partition', 'mountpoint opts')
 DiskUsage = namedtuple('DiskUsage', 'percent')
 
@@ -275,6 +275,10 @@ class Icon:
 def test_the_watcher_goes_on_after_an_error(monkeypatch, caplog):
     monkeypatch.setattr(watch, 'PAUSE', 0.01)
     ticks = []
+    checks = []
+
+    async def check():
+        checks.append(True)
 
     async def tick(notify):
         ticks.append(True)
@@ -296,6 +300,7 @@ def test_the_watcher_goes_on_after_an_error(monkeypatch, caplog):
     monkeypatch.setattr(watch.schedules, 'tick', tick)
     monkeypatch.setattr(watch.alerts, 'look', nothing)
     monkeypatch.setattr(watch.alerts, 'send', nothing)
+    monkeypatch.setattr(watch.updates, 'check', check)
     icon = Icon()
 
     async def run():
@@ -307,4 +312,5 @@ def test_the_watcher_goes_on_after_an_error(monkeypatch, caplog):
     asyncio.run(run())
 
     assert icon.calls == ['notify', 'update', 'update']
+    assert len(checks) > 1
     assert caplog.text.count('RuntimeError: boom') == 1

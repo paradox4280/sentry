@@ -17,7 +17,7 @@ from pydantic_settings.sources import JsonConfigSettingsSource
 from app.core.log import setup_logging
 from app.core.ports import can_listen
 
-Alert = Literal['unlock', 'sign_in', 'disk', 'battery', 'schedule']
+Alert = Literal['unlock', 'sign_in', 'disk', 'battery', 'schedule', 'update']
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ class BotConfig(BaseModel):
     disable: bool = False
     allowed_users: list[int] = []
     notify_on_start: bool = True
-    alerts: list[Alert] = ['sign_in', 'disk', 'battery', 'schedule']
+    alerts: list[Alert] = ['sign_in', 'disk', 'battery', 'schedule', 'update']
 
 
 class Settings(BaseSettings):

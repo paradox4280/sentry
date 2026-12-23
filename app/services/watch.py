@@ -43,5 +43,8 @@ async def run(icon: Icon) -> None:
 
     # A message that takes long to send must not hold up a schedule.
     await asyncio.gather(
-        _repeat(look_at_schedules), _repeat(alerts.look), _repeat(alerts.send)
+        _repeat(look_at_schedules),
+        _repeat(alerts.look),
+        _repeat(alerts.send),
+        _repeat(updates.check),
     )
